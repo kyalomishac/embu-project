@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>SEVICAM POS - LATTIES SHOP LTD</title><link rel="stylesheet" href="css/style.css">
+<style>@media print{body *{visibility:hidden}.print-area,.print-area *{visibility:visible}.print-area{position:absolute;left:0;top:0;width:210mm;padding:12mm;font-size:12pt;color:#000;background:#fff}.no-print{display:none!important}}.change-box{background:#fff7ed;border:2px solid #f59e0b;border-radius:10px;padding:12px;font-weight:800;text-align:center;margin:10px 0}.user-table input,.user-table select{width:100%;padding:6px;margin:0;font-size:13px}.user-table td{vertical-align:top}
+/* ===== REPORTS - BLACK + YELLOW TABS ONLY ===== */
+.rep-tabs{display:flex;gap:6px;flex-wrap:wrap;background:#000;padding:8px;border-radius:10px}
+.rep-tabs button{background:#222;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px;cursor:pointer}
+.rep-tabs button.active{background:#facc15;color:#000}
+.rep-panel{display:none;margin-top:12px}
+.rep-panel.active{display:block}
+.rep-panel h4{margin:8px 0}
+.rep-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:10px 0}
+/* FIX: Keep report filters compact so they don't stack 1-per-line */
+.rep-filter input,.rep-filter select{flex:1;min-width:140px;max-width:220px}
+.rep-filter button{flex:0 0 auto}
+.rep-filter label{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px}
+.rep-filter label input{flex:0 0 auto;min-width:auto;max-width:none;width:auto}
+/* ===== CUSTOMER + SUPPLIER - SAME AS REPORTS: BLACK, CLICKED = YELLOW ===== */
+.by-tabs{display:flex;gap:6px;flex-wrap:wrap;background:#000;padding:8px;border-radius:10px}
+.by-tabs button{background:#222;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px;cursor:pointer}
+.by-tabs button.active{background:#facc15;color:#000}
+/* ===== POS - STACKED LAYOUT WE MEANT: SEARCH TOP, CART + PAYMENT BELOW - DO NOT CHANGE ===== */
+#page-pos .pos-stack{display:block !important}
+#page-pos .pos-stack .card{width:100% !important;max-width:100% !important;flex:none !important;margin-bottom:12px}
+#page-pos .pos-stack .card:first-child{flex:none !important}
+/* ===== CASHIERS CENTRE - ADDED ONLY ===== */
+.cashiers-wrap{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.cashiers-left{flex:0 0 340px;max-width:100%}
+.cashiers-right{flex:1;min-width:320px}
+.cashiers-left table,.cashiers-right table{width:100%;border-collapse:collapse;font-size:13px}
+.cashiers-left th,.cashiers-left td,.cashiers-right th,.cashiers-right td{border-bottom:1px solid #eee;padding:8px;text-align:left}
+.cashiers-left tr.selected,.cashiers-right tr.selected{background:#fef08a}
+.cashiers-right tr{cursor:pointer}
+</style></head>
+<body>
+<header id="topHeader" class="hidden"><div><b id="headerBizName">LATTIES SHOP LTD</b><div id="storeTop">Please Login</div></div><div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px">Operating From:</span><select id="defaultLocation" onchange="changeDefaultLocation(this.value)" style="width:200px;margin:0"></select><button onclick="openChangePassword()" class="grey">Change Password</button><button onclick="logout()" class="grey">Logout</button></div></header>
+<div id="loginPage" class="login-wrap"><div class="login-logo">🛍️</div><p style="text-align:center;font-weight:900;color:#7c3aed;letter-spacing:2px;margin:0">SEVICAM POS</p><h1 class="login-title" id="loginBizName">LATTIES SHOP LTD</h1><p class="login-sub">Quality • Affordable • Trusted</p><div class="login-card"><h2 style="margin:0;color:#7c3aed">Welcome Back 👋</h2><input id="u" placeholder="👤 Username"><input id="p" type="password" placeholder="🔒 Password"><button class="login-btn" onclick="login()">Login →</button><p style="font-size:12px;color:#888">Contact Admin if you forgot password.</p><button onclick="if(confirm('Clear ALL old data and restart fresh?')){localStorage.removeItem('invDB');localStorage.removeItem('currentLocation');location.reload();}" style="background:#fee2e2;color:#991b1b;font-size:12px;padding:8px;margin-top:8px;width:100%">⚠️ Reset Old Data (Tap Once If Login Fails)</button></div></div>
+<div id="changePwModal" class="mpesa-modal hidden" style="display:none"><div class="mpesa-box"><h2>🔒 Change Password</h2><input id="oldPw" type="password" placeholder="Current Password"><input id="newPw" type="password" placeholder="New Password (min 6)"><input id="newPw2" type="password" placeholder="Confirm"><button class="green" onclick="doChangePassword()">Save</button><button class="grey" onclick="closeChangePassword()">Cancel</button><p id="pwMsg"></p></div></div>
+<div id="app" class="hidden"><div class="nav" id="navBar"></div>
+<div id="page-admin" class="page">
+<div class="flex"><div class="card"><h3>🏪 Business Settings - EDIT NAME SHOWN BEFORE LOGIN</h3><label>Business Name (Shows on Login Page)</label><input id="bizName"><label>Receipt Footer / Address / Phone</label><input id="bizFooter"><label>Currency</label><select id="currency"><option>KES</option><option>UGX</option><option>TZS</option><option>USD</option></select><button class="green" onclick="saveBusiness()">Save Business Details</button><p id="bizMsg" style="color:green"></p></div>
+<div class="card"><h3>🏬 Stores / Locations</h3><input id="newStore" placeholder="New store e.g. Siaya"><button onclick="addStore()">+ Add Store</button><div id="storeList"></div><p>Stores: <b id="storeCount"></b></p></div></div>
+<!-- PRINTER SETTINGS - ADMIN ONLY - ADDED -->
+<div class="flex"><div class="card" style="border:2px solid #111827"><h3>🖨️ Printer Settings (Admin) - POS 80mm</h3><p id="printerSavedLabel" style="font-size:13px;color:#666">No printer saved yet - type your printer name below</p><label>Printer Name (exact name in Windows)</label><select id="printerName">
+  <option value="Xprinter XP-80">Xprinter XP-80</option>
+  <option value="EPSON TM-T20">EPSON TM-T20</option>
+  <option value="EPSON TM-T88">EPSON TM-T88</option>
+  <option value="POS-80">POS-80 / Generic 80mm</option>
+  <option value="Star TSP100">Star TSP100</option>
+  <option value="Custom">Custom - type below...</option>
+</select>
+<input id="printerNameCustom" placeholder="If Custom, type exact Windows printer name here" style="margin-top:6px">
+<div style="display:flex;gap:8px;margin-top:6px"><button type="button" onclick="detectInstalledPrinters()">🔍 Show My Installed Printers</button></div><label>Paper Width</label><select id="printerWidth"><option value="80mm">80mm (Thermal)</option><option value="58mm">58mm (Thermal)</option></select><label><input type="checkbox" id="printerAuto"> Auto-Print receipt after sale (no button)</label><label>Copies</label><input id="printerCopies" type="number" value="1" min="1" max="3"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="green" onclick="savePrinterSettings()">💾 Save Printer</button><button class="blue" onclick="testPrinter80()">🧾 Test Print 80mm</button></div><p style="font-size:12px;color:#666">Set this same printer as Default in Windows. For direct print with no dialog, use Chrome shortcut with --kiosk-printing --disable-print-preview</p></div></div>
+<div class="flex"><div class="card"><h3>🧾 Tax Categories - Dropdown + Editable</h3><label>Select Tax to Edit</label><select id="taxSelect" onchange="loadTaxForEdit()"></select><input id="newTaxName" placeholder="e.g. VAT 16%"><input id="newTaxRate" type="number" placeholder="Rate %"><button onclick="addTaxCategory()">+ Add Tax Category</button> <button onclick="updateTaxCategory()">💾 Update Selected Tax</button> <button class="red" onclick="deleteSelectedTax()">Delete Selected</button><div id="taxList"></div><p style="font-size:12px">Selling Price is INCLUSIVE of tax.</p></div>
+<div class="card"><h3>📂 Categories</h3><input id="newCat" placeholder="e.g. Grocery"><button onclick="addCategory()">+ Add Category</button><div id="catList"></div></div>
+<div class="card"><h3>🏢 Departments - Dropdown + Editable</h3><label>Select Department to Edit</label><select id="deptSelect" onchange="loadDeptForEdit()"></select><input id="newDept" placeholder="e.g. Food & Drinks"><button onclick="addDept()">+ Add Department</button> <button onclick="updateDept()">💾 Update Selected Dept</button> <button class="red" onclick="deleteSelectedDept()">Delete Selected</button><div id="deptList"></div></div></div>
+<div class="card"><h3>👥 Users, Roles & Permissions</h3>
+<div style="border:2px solid #7c3aed;border-radius:12px;padding:12px;margin-bottom:12px;background:#f5f3ff"><h4 style="margin:0">🎭 STEP 1: Set Permissions For A ROLE</h4><p style="font-size:12px">1. Select a Role → 2. Tick what that Role can do → 3. Tap <b>Save Template</b> → ALL users with that Role get it.</p><label>Select Role To Edit</label><select id="nr" onchange="loadRoleTemplate()"><option>cashier</option><option>manager</option><option>supervisor</option><option>admin</option><option>accountant</option><option>HR</option><option>Procurement</option><option>Errands</option><option>Sales Rep</option></select><div id="permChecks" style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0"></div><button class="green" onclick="saveRoleTemplate()">💾 Save Template For This Role</button> <button onclick="applyTemplateToAll()">🔄 Apply This Role Template To All Users With This Role</button><p id="roleMsg" style="color:green;font-weight:700"></p></div>
+<div style="border:2px solid #059669;border-radius:12px;padding:12px;margin-bottom:12px"><h4 style="margin:0">➕ STEP 2: Add New User</h4><div class="flex"><input id="nu" placeholder="Username *"><input id="nFull" placeholder="Full Name"><input id="nEmail" placeholder="Email"><input id="np" type="password" placeholder="Password (min 6)"><select id="ns"></select><label><input type="checkbox" id="nActive" checked> Active</label><label><input type="checkbox" id="nLocked"> Locked</label></div><button class="blue" onclick="addUser()">Add User</button></div>
+<h4 style="margin-bottom:4px">📋 STEP 3: All Users - Edit Directly In List</h4><div id="userList" style="overflow-x:auto"></div></div>
+<div class="card"><h3>📦 Item Management</h3><div class="flex"><input id="in" placeholder="Item Name"><input id="ib" placeholder="Barcode"><select id="ic"></select><select id="idept"></select><input id="ibuy" type="number" placeholder="Buying Price"><input id="isell" type="number" placeholder="Selling Price (INCL. Tax)"><select id="itax"></select><input id="istock" type="number" placeholder="Opening Stock"><input id="imin" type="number" placeholder="Reorder Level"><select id="istore"></select><button class="green" onclick="addItem()">Add Item</button></div><div id="itemList"></div><hr><h4>📋 Price List</h4><button onclick="printPriceList()">🖨️ Print Price List (A4)</button><div id="priceList" class="print-area"></div></div>
+<div class="card"><h3>📊 Admin Overview</h3><div id="adminStats"></div></div></div>
+<div id="page-pos" class="page hidden"><div class="flex pos-stack"><div class="card" style="flex:2"><h3>🛒 POS - <span id="posStoreLabel"></span></h3><label>📅 Sale Date (Default = Today)</label><input type="date" id="posDate"><p id="posDateNote" style="font-size:12px;color:#666"></p><label>Store / Location of Operation</label><select id="posStore" onchange="changeDefaultLocation(this.value)"></select><input id="posSearch" placeholder="🔍 Search / scan barcode..." oninput="renderPOS()"><div id="posItems"></div></div>
+<div class="card"><h3>🧾 Cart</h3><div id="cart"></div><h3>Total: <span id="cartTotal">0</span></h3><label>Payment Mode</label><select id="payMode" onchange="onPayModeChange()"><option>Cash</option><option>M-Pesa</option><option>Card</option><option>Credit</option><option>Bank Transfer</option><option>Split Cash + M-Pesa</option></select>
+<div id="mpesaBox" class="hidden" style="background:#ecfdf5;border:2px solid #059669;border-radius:12px;padding:12px"><b>📱 M-Pesa</b><input id="mpesaPhone" placeholder="254712345678" autocomplete="off"><button class="mpesa" onclick="sendMpesaPrompt()">📲 Send M-Pesa Prompt (STK)</button><p id="mpesaStatus"></p><hr><b>⚠️ STK Down? Manual Confirm:</b><input id="manualMpesaCode" placeholder="M-Pesa Code e.g. QK123ABC" autocomplete="off"><input id="manualMpesaPhone" placeholder="Customer Phone" autocomplete="off"><input id="manualMpesaCust" placeholder="Customer Name" autocomplete="off"><input id="manualMpesaAmt" type="number" placeholder="Amount Received" autocomplete="off"><button class="green" onclick="manualMpesaConfirm()">✅ Confirm Manual M-Pesa</button><button onclick="clearAllMpesaFields()">🧹 Clear All M-Pesa Fields</button><div id="manualMpesaList"></div></div>
+<label>Customer</label><select id="posCustomer" onchange="onCustomerChange()"></select><label>Sales Rep</label><select id="posSalesRep"></select><label>Cash Given</label><input id="cashGiven" type="number" placeholder="Cash Given" oninput="updateChangeDisplay()"><div id="changeDisplay" class="change-box hidden">Balance to Return: <span id="changeAmt">KES 0</span></div><p id="creditNote" style="color:#059669;font-weight:700"></p><button class="green" style="width:100%" onclick="checkout()">✅ Checkout & Print Receipt</button><hr><h4>💰 Float</h4><input id="floatAmt" type="number" placeholder="Amount"><input id="floatReason" placeholder="Reason"><button onclick="floatIn()">Float IN</button> <button class="red" onclick="floatOut()">Float OUT</button><div id="floatList"></div></div></div>
+<div id="receipt" class="card hidden print-area"><h3 style="text-align:center"><span id="rBizName">LATTIES SHOP LTD</span></h3><p id="rFooter" style="text-align:center"></p><p>Receipt #: <span id="rNo"></span> | <span id="rDate"></span><br>Cashier: <span id="rCashier"></span> | Sales Rep: <span id="rRep"></span> | Store: <span id="rStore"></span> | Payment: <span id="rPay"></span> | M-Pesa: <span id="rMpesaCode">-</span> | Customer: <span id="rCust"></span></p><hr><div id="rItems"></div><hr><p style="text-align:right">TOTAL: <b id="rTotal"></b><br>Cash: <span id="rCash"></span> | <b>Balance: <span id="rChange"></span></b></p><p style="text-align:center;font-size:8px;color:#999;border-top:1px dashed #999;padding-top:4px;letter-spacing:1px">POWERED BY SEVICAM POS</p><div class="no-print"><button onclick="printReceipt80()">🖨️ Print Receipt (80mm)</button> <button onclick="document.getElementById('receipt').classList.add('hidden')">Close</button></div></div>
+<div id="floatReceipt" class="card hidden print-area"><h3 style="text-align:center">💰 FLOAT RECEIPT</h3><p id="floatReceiptBody" style="text-align:center"></p><p style="text-align:center;font-size:8px;color:#999;letter-spacing:1px">POWERED BY SEVICAM POS</p><div class="no-print"><button onclick="printFloatReceipt80()">🖨️ Print Float (80mm)</button> <button onclick="document.getElementById('floatReceipt').classList.add('hidden')">Close</button></div></div></div>
+<div id="page-inventory" class="page hidden">
+<div class="card"><h3>🔄 Transfer - REQUEST & APPROVAL</h3><p style="font-size:13px">Cashier: Request. Manager/Supervisor/Admin: Approve / Dispatch / Reject. One request can have MANY items.</p><p>From <select id="tFrom" onchange="saveTransferSelection()"></select> To <select id="tTo" onchange="saveTransferSelection()"></select></p><div id="transferBuilder"><div class="flex"><select id="tItem"></select><input id="tQty" type="number" placeholder="Qty"><button onclick="addTransferLine()">+ Add Item to Request</button></div><div id="transferLines"></div><button class="green" onclick="submitTransferRequest()">📤 Submit Transfer Request</button></div><h4>📋 Transfer Requests</h4><div id="transferRequests"></div></div>
+<div class="card" style="border:2px solid #7c3aed"><h3 style="color:#7c3aed">📦 Inventory Status By Location</h3><label>Choose Location</label><select id="invStatusLocation" onchange="renderInvStatusByLocation()" style="border:2px solid #7c3aed"></select><div id="invStatusReport" style="margin-top:12px"></div></div>
+<div class="card"><h3>📋 Stock Take - Search Item, Add Same Item Many Times (Shelves ADD Together)</h3>
+<p style="font-size:13px">One item can be on Bottom + Top + Another Shelf. Add each shelf as its own line — system ADDS them for that item.</p>
+<p>Store <select id="stStore"></select> &nbsp; Date <input type="date" id="stDate"></p>
+<label>🔍 Search Item by Name or Barcode</label><input id="stSearch" placeholder="Type name or scan barcode..." oninput="searchStockTakeItem()"><div id="stSearchResults"></div>
+<label>Shelf / Location Note (e.g. Shelf 1, Bottom, Top, Shelf 2)</label><input id="stShelf" placeholder="e.g. Bottom / Top / Shelf 1">
+<label>Counted Qty for THIS shelf</label><input id="stQty" type="number" placeholder="Qty on this shelf">
+<button class="green" onclick="addStockTakeLine()">+ Add This Count (Same Item Can Be Added Again)</button>
+<div id="stockTakeLines"></div>
+<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+<button class="green" onclick="compareStockTake()">🔍 Compare - System vs Counted</button>
+<button onclick="printStockTake()">🖨️ Print Comparison Sheet (A4)</button>
+<button class="green" onclick="applyStockTakeFromLines()">✅ Update Stock Quantities</button>
+<button onclick="clearStockTakeLines()">Clear All</button>
+</div>
+<div id="stResult"></div>
+<div id="stockTakeList"></div>
+<div id="stockTakePrint" class="print-area"></div>
+</div>
+</div>
+<div id="page-accounts" class="page hidden">
+<div class="card"><h3>👨‍💼 Employees / Payroll</h3><p style="background:#ecfdf5;padding:8px;border-radius:8px;font-size:13px">1️⃣ Add Employee below → 2️⃣ Use <b>Payroll Action</b> box to give <b>Advance / Salary / Penalty</b> → 3️⃣ Print Full Report by Dates below.</p>
+<div style="border:2px solid #059669;border-radius:12px;padding:12px;margin-bottom:12px"><h4 style="margin:0">➕ Add New Employee</h4><div class="flex"><input id="empName" placeholder="Employee Full Name *"><input id="empEmail" placeholder="Email"><select id="empRole"><option>cashier</option><option>manager</option><option>supervisor</option><option>admin</option><option>accountant</option><option>HR</option><option>Procurement</option><option>Errands</option><option>Sales Rep</option></select><input id="empPay" type="number" placeholder="Expected Monthly Salary * e.g. 15000"><select id="empType"><option>Permanent</option><option>Casual</option></select><select id="empStore"></select></div><button class="green" style="width:100%;font-size:16px" onclick="addEmployee()">➕ ADD EMPLOYEE</button><p id="empAddMsg" style="color:green;font-weight:700"></p></div>
+<div style="border:2px solid #7c3aed;border-radius:12px;padding:12px;margin-bottom:12px"><h4 style="margin:0">💰 Payroll Action - Advance / Pay Salary / Penalty</h4><label>Select Employee</label><select id="payrollEmp"></select><label>Payroll Month</label><input type="month" id="payMonth"><div class="flex"><div><label>💸 Advance Amount</label><input id="payAdvanceAmt" type="number" placeholder="Advance e.g. 2000"><input id="payAdvanceReason" placeholder="Advance reason"><button onclick="addAdvanceFromBox()">+ Give Advance</button></div><div><label>💰 Salary Payment Amount</label><input id="paySalaryAmt" type="number" placeholder="Salary to pay"><button class="green" onclick="payEmployeeFromBox()">Pay Salary</button></div><div><label>⚠️ Deduction / Penalty Amount</label><input id="payPenaltyAmt" type="number" placeholder="Penalty e.g. 500"><input id="payPenaltyReason" placeholder="WHY penalty? e.g. Late, Damaged item *REQUIRED*"><button class="red" onclick="addDeductionFromBox()">- Add Penalty / Deduction</button></div></div><p id="payrollMsg" style="color:green;font-weight:700"></p></div>
+<div id="empList"></div><hr><h4>🖨️ Complete Employee Report By Dates</h4>From <input type="date" id="empFrom"> To <input type="date" id="empTo"> <button onclick="printEmployees()">🖨️ Print Employees (A4)</button><div id="empPrint" class="print-area"></div></div>
+<div class="card"><h3>💰 Accounts - Expenses (With Dates)</h3>From <input type="date" id="expFrom"> To <input type="date" id="expTo"> <button onclick="renderAccounts()">Filter</button><br><input id="expTitle" placeholder="Expense e.g. Rent"><input id="expAmt" type="number" placeholder="Amount"><input type="date" id="expDate"><select id="expStore"></select><button onclick="addExpense()">Add Expense</button><div id="expList"></div></div>
+<div class="card"><h3>📊 Income Summary - Revenue MINUS All Outflows</h3><p style="font-size:13px">Formula: <b>Revenue - (Salaries + Advances + Rent + All Other Expenses) = NET</b></p>From <input type="date" id="accFrom"> To <input type="date" id="accTo"> <button onclick="renderAccountsSummary()">Calculate</button><div id="accountsSummary"></div></div></div>
+<div id="page-cashiers" class="page hidden">
+<div id="cashierReceiptCopy" class="card hidden print-area" style="border:2px solid #000"><h3 style="text-align:center">🧾 RECEIPT COPY</h3><div id="cashierReceiptBody"></div><div class="no-print" style="display:flex;gap:8px"><button class="green" onclick="cashierPrintReceiptCopy()">🖨️ Print Copy</button><button onclick="document.getElementById('cashierReceiptCopy').classList.add('hidden')">Close</button></div></div>
+<div class="cashiers-wrap">
+<div class="card cashiers-left"><h3>🧾 Cashiers Centre</h3><label>Location</label><select id="cashLoc" onchange="renderCashiersCentre()"></select><label>🔍 Cashier</label><select id="cashSearch" onchange="cashSelectCashier(this.value)"><option>All</option></select><div style="display:flex;gap:8px"><div style="flex:1"><label>From</label><input type="date" id="cashFrom" onchange="renderCashiersCentre()"></div><div style="flex:1"><label>To</label><input type="date" id="cashTo" onchange="renderCashiersCentre()"></div></div><button onclick="renderCashiersCentre()" style="width:100%;margin-top:8px">🔄 Refresh</button><div id="cashierSummary"></div></div>
+<div class="card cashiers-right"><h3>📄 Receipts — <span id="cashSelectedName">All Cashiers</span></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>From</label><input type="date" id="cashRightFrom" onchange="renderCashiersCentre()"></div><div><label>To</label><input type="date" id="cashRightTo" onchange="renderCashiersCentre()"></div><button onclick="renderCashiersCentre()">🔄 Refresh</button><button onclick="cashierDeleteSelected()" class="red">❌ Delete</button><button onclick="cashierViewSummary()">📄 View Summary</button></div><p style="font-size:12px;color:#666">Double-click a receipt row to show its written copy at the top.</p><div id="cashierLedger"></div><div id="cashierSummaryPrint" class="print-area"></div></div>
+</div></div>
+<div id="page-others" class="page hidden">
+<div class="card" id="customersCentreCard">
+<h3>👤 Customer Centre - 6 Flows Only</h3>
+<div class="by-tabs">
+<button onclick="custShowFlow('new')" class="active">1️⃣ NEW CUSTOMER</button>
+<button onclick="custShowFlow('trans')">2️⃣ TRANSACTIONS - Receive Payment</button>
+<button onclick="custShowFlow('statement')">3️⃣ CUSTOMER STATEMENT</button>
+<button onclick="custShowFlow('quote')">4️⃣ CREATE QUOTATION</button>
+<button onclick="custShowFlow('return')">5️⃣ SALES RETURNS</button>
+<button onclick="custShowFlow('loyalty')">6️⃣ LOYALTY POINTS</button>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end">
+<div style="flex:2;min-width:220px"><label>Choose Customer</label><select id="custSel" onchange="custRender()"></select></div>
+<div><button onclick="custEdit()" style="background:#222;color:#fff;font-weight:900;border:none;padding:8px 12px;border-radius:8px">✏️ Edit Customer</button></div>
+<div><button onclick="custDeleteCustomer()" style="background:#000;color:#fff;font-weight:900;border:none;padding:8px 12px;border-radius:8px">🗑️ Delete Customer</button></div>
+<div><button onclick="custAdjustOpening()" style="background:#000;color:#fff;font-weight:900;border:none;padding:8px 12px;border-radius:8px">⚖️ Opening</button></div>
+</div>
+<p id="custHint" style="font-size:12px;color:#666;margin:8px 0 0">👆 Click one of the 6 buttons above to open it. Everything else stays hidden until you click.</p>
+<div id="custDetailArea" style="display:none;margin-top:12px">
+<div id="custAddEditBox" style="display:none;border:2px solid #facc15;border-radius:10px;padding:10px;margin-top:10px;background:#fff">
+<h4 id="custAddEditTitle" style="margin:0">1️⃣ New Customer - Enter Details</h4>
+<div class="flex"><input id="custName" placeholder="Customer Name *"><input id="custPhone" placeholder="Phone * (also Loyalty Card No)"><input id="custContact" placeholder="Contact Person"><input id="custEmail" placeholder="Email"></div>
+<input id="custAddress" placeholder="Address / Location" style="width:100%">
+<div style="display:flex;gap:8px;margin-top:8px"><button class="green" onclick="custSave()">💾 Save Customer Details</button><button onclick="custHideAll()">Close</button></div>
+<p id="custAddMsg" style="color:green;font-weight:700"></p>
+</div>
+<div id="custTransBox" style="display:none;border:2px solid #000;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
+<h4 style="margin:0">2️⃣ Transactions - Receive Payment for <span id="custTransName"></span></h4>
+<div class="flex"><select id="custTransType"><option>Payment</option><option>Credit Sale</option><option>Advance</option><option>Return</option><option>Adjustment</option></select><input type="date" id="custTransDate"><input id="custTransRef" placeholder="Ref / Receipt / Chq"><input id="custTransTrack" placeholder="Track / LPO"></div>
+<input id="custTransDesc" placeholder="Description" style="width:100%">
+<div class="flex"><input id="custTransAmt" type="number" placeholder="Amount *"><select id="custTransStore"></select><select id="custTransMethod"><option>Cash</option><option>M-Pesa</option><option>Card</option><option>Bank Transfer</option><option>Cheque</option><option>Credit</option></select></div>
+<div style="display:flex;gap:8px"><button class="green" onclick="custSaveTrans()">💾 Save</button><button onclick="custHideAll()">Close</button></div>
+</div>
+<div id="custQuoteBox" style="display:none;border:2px solid #000;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
+<h4 style="margin:0">4️⃣ Create Quotation - Choose / Search Items</h4>
+<div class="flex"><input type="date" id="custQuoteDate"><input id="custQuoteRef" placeholder="Ref e.g. QT-001"></div>
+<div class="flex"><div style="flex:2"><label>Choose Item / Search Item</label><input id="custQuoteSearch" placeholder="Type item name..." oninput="custQuoteSearchItems()"><select id="custQuoteItem"></select></div><div><label>Qty</label><input id="custQuoteQty" type="number" placeholder="Qty"></div><div><label>Price</label><input id="custQuotePrice" type="number" placeholder="Price"></div><div><label>&nbsp;</label><br><button class="green" onclick="custQuoteAddLine()">+ Add Item</button></div></div>
+<div id="custQuoteLines"></div>
+<input id="custQuoteDesc" placeholder="Note / Description" style="width:100%;margin-top:8px">
+<div style="display:flex;gap:8px;margin-top:8px"><button class="green" onclick="custSaveQuote()">💾 Save & Print Quotation</button><button onclick="custHideAll()">Close</button></div>
+</div>
+<div id="custReturnBox" style="display:none;border:2px solid #000;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
+<h4 style="margin:0">5️⃣ Sales Returns - New Sales Return</h4>
+<div style="border:1px solid #ddd;border-radius:10px;padding:10px;background:#fff;margin:10px 0"><b>🔍 Search Record</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><div style="flex:1"><label>Ref. No</label><input id="custSearchRef" placeholder="Ref No" oninput="custRender()"></div><div style="flex:1"><label>Receipt No. (for Returns)</label><input id="custSearchReceipt" placeholder="Receipt No" oninput="custRender()"></div><div style="flex:1"><label>Track / LPO</label><input id="custSearchTrack" placeholder="Track / LPO" oninput="custRender()"></div></div>
+<div style="display:flex;gap:6px;margin-top:6px"><button onclick="custRender()" style="flex:1;background:#000;color:#fff;font-weight:800;border:none;padding:8px;border-radius:8px">🔍 Search</button><button onclick="custClearSearch()" style="flex:1;background:#facc15;color:#000;font-weight:800;border:none;padding:8px;border-radius:8px">Clear</button></div></div>
+<div class="flex"><input id="custReturnReceipt" placeholder="Enter Receipt Number * e.g. REC-001"><button onclick="custReturnFilter()">🔍 Filter - Show Items Sold On That Receipt</button><button onclick="custReturnSelectAll()" style="background:#facc15;color:#000;font-weight:800;border:none;padding:8px 12px;border-radius:8px">SELECT ALL</button></div>
+<div id="custReturnItems"></div>
+<div class="flex"><input id="custReturnQty" type="number" placeholder="Qty to Return (for selected item)"><input id="custReturnReason" placeholder="Reason e.g. Damaged / Wrong item"></div>
+<div style="display:flex;gap:8px"><button class="red" onclick="custSaveReturn()">💾 SAVE Return</button><button onclick="custHideAll()">Close</button></div>
+</div>
+<div id="custLoyaltyBox" style="display:none;border:2px solid #facc15;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
+<h4 style="margin:0">6️⃣ Loyalty Points Details</h4>
+<div class="flex"><input id="custLoyaltyName" placeholder="Customer's Name (enter name)"><input id="custLoyaltyCard" placeholder="Card Number (Phone No)"><input type="date" id="custLoyaltyIssue" title="Issuing Date"><input type="date" id="custLoyaltyExpiry" title="Expiry Date"></div>
+<div class="flex"><label><input type="checkbox" id="custLoyaltyActive" checked> Active</label><label><input type="checkbox" id="custLoyaltySuspended"> Suspended</label><button class="green" onclick="custSaveLoyalty()">💾 Save Loyalty Card</button></div>
+<div style="margin-top:8px"><label>🔍 Search - Customer Performance</label><input id="custLoyaltySearch" placeholder="Search by Name / Phone / Card No" oninput="custLoyaltySearch()"><div id="custLoyaltyResult"></div></div>
+</div>
+<div id="custBalanceBar" style="background:#000;color:#fff;padding:10px;border-radius:10px;margin-top:8px;display:flex;gap:16px;flex-wrap:wrap;font-weight:800"></div>
+<div id="custDateRow" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
+<div><label>Date Range From</label><input type="date" id="custFrom"></div>
+<div><label>To</label><input type="date" id="custTo"></div>
+<button onclick="custRender()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🔄 Refresh</button>
+<button onclick="custEditRecord()" style="background:#facc15;color:#000;font-weight:900;border:none;padding:10px 14px;border-radius:8px">✏️ Edit Record</button>
+<button onclick="custDeleteRecord()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🗑️ Delete to Nullify</button>
+<button onclick="custStatement()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🖨️ Print Statement A4</button>
+<button onclick="custExportCSV()" style="background:#facc15;color:#000;font-weight:900;border:none;padding:10px 14px;border-radius:8px">⬇️ Export</button>
+</div>
+<div id="custTabsRow" class="by-tabs">
+<button id="custTabDetails" onclick="custSetTab('details')" class="active">👤 Customer Details</button>
+<button id="custTabAccount" onclick="custSetTab('account')">Account</button>
+<button id="custTabQuotes" onclick="custSetTab('quotes')">Quotations</button>
+<button id="custTabReturns" onclick="custSetTab('returns')">Sales Returns</button>
+<button id="custTabLoyalty" onclick="custSetTab('loyalty')">Loyalty</button>
+</div>
+<div id="custHeaderCard" style="display:none;border:2px solid #000;border-radius:12px;padding:12px;margin-top:12px;background:#fff">
+<h4 style="margin:0 0 10px">👤 Customer Details - <span id="custDetailsName"></span></h4>
+<div style="display:flex;gap:12px;flex-wrap:wrap">
+<div style="flex:2;min-width:260px"><div style="display:flex;gap:8px"><div style="flex:1"><label>Name</label><input id="custHName" readonly style="background:#fff;font-weight:900"></div><div style="flex:1"><label>Phone / Card No</label><input id="custHTel" readonly style="background:#fff"></div></div>
+<div style="display:flex;gap:8px;margin-top:6px"><div style="flex:1"><label>Contact</label><input id="custHContact" readonly style="background:#fff"></div><div style="flex:1"><label>Email</label><input id="custHEmail" readonly style="background:#fff"></div></div></div>
+<div style="flex:1;min-width:200px"><label>Address</label><textarea id="custHAddress" readonly rows="3" style="width:100%;background:#fff;font-weight:700"></textarea></div>
+</div>
+</div>
+<div id="custListArea" style="margin-top:10px"></div>
+<div id="custReport" class="print-area"></div>
+<div id="custPaymentsList"></div>
+<div style="display:none"><select id="custReportSelect"><option>All Customers</option><option>Walk-in</option></select><select id="payCustSelect"></select><input id="payCustAmt"><select id="payCustMethod"><option>Cash</option></select><input id="payCustRef"></div>
+</div>
+</div>
+<div class="card" id="suppliersCentreCard">
+<h3>🚚 Suppliers Centre - Bills & Payments</h3>
+<div class="by-tabs">
+<button onclick="supShowPanel('invoice')" id="supTabBtn-invoice" class="active">🧾 SUPPLIERS INVOICE</button>
+<button onclick="supShowPanel('manage')" id="supTabBtn-manage">👤 MANAGE SUPPLIERS DETAILS</button>
+<button onclick="supShowPanel('centre')" id="supTabBtn-centre">🚚 SUPPLIERS CENTRE</button>
+<button onclick="supShowPanel('paybill')" id="supTabBtn-paybill">💳 PAYBILL</button>
+<button onclick="supShowPanel('reverse')" id="supTabBtn-reverse">↩️ REVERSE SUPPLIERS BILL</button>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end">
+<div style="flex:2;min-width:220px"><label>Select Supplier</label><select id="supSel" onchange="supSelect(this.value)"></select></div>
+<div><label>Quick Add</label><br><button class="green" onclick="supQuickAdd()">➕ Add Supplier</button></div>
+</div>
+<div id="supPanel-manage" class="supPanel" style="display:none">
+<div id="supAddEditBox" style="border:2px solid #000;border-radius:10px;padding:10px;margin-top:10px;background:#fff">
+<h4 id="supAddEditTitle" style="margin:0">➕ New Supplier</h4>
+<p style="font-size:12px;color:#666;margin:4px 0">MANAGE SUPPLIERS DETAILS = NEW only here. To EDIT, use Edit Supplier in Centre.</p>
+<div class="flex"><input id="supName" placeholder="Supplier Name *"><input id="supPhone" placeholder="Phone"><input id="supContact" placeholder="Contact Person e.g. EASTLEIGH"><input id="supEmail" placeholder="Email"></div>
+<input id="supAddress" placeholder="Address / Location e.g. KAMUKUNJI" style="width:100%">
+<div style="display:flex;gap:8px;margin-top:8px"><button class="green" onclick="supSaveSupplier()">💾 Save Supplier</button><button onclick="supCancelAddEdit()">Cancel</button></div>
+<p id="supAddMsg" style="color:green;font-weight:700"></p>
+</div>
+</div>
+<div id="supPanel-centre" class="supPanel">
+<div id="supHeaderCard" style="border:2px solid #000;border-radius:12px;padding:12px;margin-top:12px;display:flex;gap:12px;flex-wrap:wrap">
+<div style="flex:2;min-width:260px">
+<div style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1"><label>Name</label><input id="supHName" readonly style="background:#f8fafc;font-weight:900"></div><div style="flex:1"><label>Contact</label><input id="supHContact" readonly style="background:#f8fafc"></div></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><div style="flex:1"><label>Telephone</label><input id="supHTel" readonly style="background:#f8fafc"></div><div style="flex:1"><label>Email</label><input id="supHEmail" readonly style="background:#f8fafc"></div></div>
+</div>
+<div style="flex:1;min-width:200px"><label>Address</label><textarea id="supHAddress" readonly rows="3" style="width:100%;background:#f8fafc;font-weight:700"></textarea></div>
+<div style="flex:1;min-width:220px;border:1px solid #ddd;border-radius:10px;padding:10px">
+<b>🔍 Search Record</b><br>
+<label>Ref. No</label><input id="supSearchRef" placeholder="Ref No" oninput="supRender()">
+<label>Chq No.</label><input id="supSearchChq" placeholder="Chq No" oninput="supRender()">
+<label>Track Id</label><input id="supSearchTrack" placeholder="Track Id" oninput="supRender()">
+<div style="display:flex;gap:6px;margin-top:6px"><button onclick="supRender()" style="flex:1;background:#000;color:#fff;font-weight:800;border:none;padding:8px;border-radius:8px">🔍 Search</button><button onclick="supClearSearch()" style="flex:1;background:#facc15;color:#000;font-weight:800;border:none;padding:8px;border-radius:8px">Clear</button></div>
+<button onclick="supMoreOptions()" style="width:100%;margin-top:6px;background:#000;color:#fff;font-weight:800;border:none;padding:8px;border-radius:8px">⚙️ More Options</button>
+</div>
+</div>
+<div id="supBalanceBar" style="background:#000;color:#fff;padding:10px;border-radius:10px;margin-top:8px;display:flex;gap:16px;flex-wrap:wrap;font-weight:800"></div>
+<div class="by-tabs">
+<button id="supTabAccount" onclick="supSetTab('account')" class="active">Account</button>
+<button id="supTabOrders" onclick="supSetTab('orders')">Purchase orders</button>
+<button onclick="supExportCSV()" data-no-active="1">⬇️ Export</button>
+</div>
+<div id="supTransBox" style="display:none;border:2px solid #000;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
+<h4 style="margin:0">💳 New Transaction for <span id="supTransName"></span></h4>
+<div class="flex"><select id="supTransType"><option value="Invoice">🧾 Invoice / Purchase - We OWE supplier</option><option value="Payment">💰 Payment - We PAID supplier</option><option value="Return">↩️ Return to Supplier - Reduces what we owe</option><option value="Adjustment">⚖️ Adjustment / Discount</option></select><input type="date" id="supTransDate"><input id="supTransRef" placeholder="Ref No / Invoice No / Chq No"><input id="supTransTrack" placeholder="Track Id (optional)"></div>
+<input id="supTransDesc" placeholder="Description e.g. Invoice INV-001 - 20 bags cement" style="width:100%">
+<div class="flex"><input id="supTransAmt" type="number" placeholder="Amount *"><select id="supTransStore"></select><select id="supTransMethod"><option>Cash</option><option>M-Pesa</option><option>Card</option><option>Bank Transfer</option><option>Cheque</option><option>Credit</option></select></div>
+<div style="display:flex;gap:8px"><button class="green" onclick="supSaveTransaction()">💾 Save Transaction</button><button onclick="document.getElementById('supTransBox').style.display='none'">Cancel</button></div>
+</div>
+<div id="supAllocBox" style="display:none;border:2px solid #000;border-radius:12px;padding:12px;margin-top:10px;background:#fff">
+<h4 style="margin:0">🔗 Allocations - Link a Payment to an Invoice</h4>
+<div class="flex"><select id="supAllocInv"></select><select id="supAllocPay"></select><input id="supAllocAmt" type="number" placeholder="Amount to Allocate"></div>
+<button class="green" onclick="supSaveAllocation()">💾 Save Allocation</button> <button onclick="document.getElementById('supAllocBox').style.display='none'">Close</button>
+<div id="supAllocList"></div>
+</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:12px">
+<div><label>Date Range From</label><input type="date" id="supFrom"></div>
+<div><label>To</label><input type="date" id="supTo"></div>
+<button onclick="supRender()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🔄 Refresh</button>
+<button onclick="supEditRecord()" style="background:#facc15;color:#000;font-weight:900;border:none;padding:10px 14px;border-radius:8px">✏️ Edit Record</button>
+<button onclick="supPrintStatement()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🖨️ Print</button>
+<button onclick="supDeleteRecord()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🗑️ Delete</button>
+<button onclick="supSetTab('account')" style="background:#facc15;color:#000;font-weight:900;border:none;padding:10px 14px;border-radius:8px">📒 Ledger</button>
+<button onclick="supEditSupplier()" style="background:#222;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">✏️ Edit Supplier</button>
+<button onclick="supOpenTransaction()" style="background:#facc15;color:#000;font-weight:900;border:none;padding:10px 14px;border-radius:8px">💳 Transactions</button>
+<button onclick="supOpenAllocations()" style="background:#222;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🔗 Allocations</button>
+<button onclick="supPrintStatement()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">📄 Statement</button>
+<button onclick="supAdjustOpening()" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">⚖️ Adjust Opening</button>
+</div>
+<div id="supListArea" style="margin-top:10px"></div>
+</div>
+<div id="supPanel-invoice" class="supPanel" style="display:none">
+<div style="border:2px solid #000;border-radius:12px;padding:12px;margin-top:14px;background:#fff">
+<h3 style="margin:0">🧾 Enter Supplier Invoice - For <span id="supInvSupplierName">-</span></h3>
+<p style="font-size:12px;margin:4px 0">This is where you enter a supplier invoice. It adds stock AND adds what you owe in Account.</p>
+<div class="flex">
+<div><label>Supplier - Choose Here</label><select id="supInvSup" onchange="supInvSupplierChanged()" style="background:#fff;font-weight:900;border:2px solid #000"></select></div>
+<div><label>Invoice Date</label><input type="date" id="supInvDate"></div>
+<div><label>Invoice No / Ref *</label><input id="supInvRef" placeholder="e.g. INV-001"></div>
+<div><label>Store</label><select id="supInvStore"></select></div>
+</div>
+<div class="flex" style="margin-top:8px">
+<div style="flex:2"><label>Item</label><select id="supInvItem"></select></div>
+<div><label>Qty *</label><input id="supInvQty" type="number" placeholder="Qty"></div>
+<div><label>Cost Per Unit *</label><input id="supInvCost" type="number" placeholder="Cost"></div>
+<div><label>&nbsp;</label><br><button class="green" onclick="supInvAddLine()">+ Add Line</button></div>
+</div>
+<div id="supInvLines"></div>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+<button class="green" onclick="supInvSave()" style="font-size:16px;padding:10px 20px">💾 Save Invoice & Add Stock</button>
+<button onclick="supInvClear()" style="background:#facc15;color:#000;font-weight:800;border:none;padding:10px 16px;border-radius:8px">Clear Lines</button>
+<button onclick="supInvLoadItems()" style="background:#000;color:#fff;font-weight:800;border:none;padding:10px 16px;border-radius:8px">🔄 Reload Items</button>
+</div>
+</div>
+</div>
+<div id="supPanel-paybill" class="supPanel" style="display:none">
+<div style="border:2px solid #000;border-radius:12px;padding:12px;margin-top:14px;background:#fff">
+<h3 style="margin:0">💳 PAYBILL - Supplier Payment</h3>
+<div class="flex">
+<div><label>Select Supplier</label><select id="supPaySup" onchange="supPayRender()"></select></div>
+<div><label>Ref.</label><input id="supPayRef" placeholder="PAY-1001"></div>
+<div><label>Date</label><input type="date" id="supPayDate"></div>
+<div><label>Payment Mode</label><select id="supPayMode"><option>CASH</option><option>M-Pesa</option><option>Bank Transfer</option><option>Cheque</option></select></div>
+<div><label>Bank / Agent</label><input id="supPayBank" placeholder="Bank / Agent"></div>
+<div><label>Ref. Number</label><input id="supPayRefNo" placeholder="Mpesa / Cheque No"></div>
+</div>
+<div style="display:flex;gap:8px;margin-top:10px"><button class="green" onclick="supPayAuto()">⭐ Auto Allocate</button><button class="green" onclick="supPaySave()">✅ Save Payment</button><button onclick="window.print()">🖨 Print Remittance</button></div>
+</div>
+</div>
+<div id="supPanel-reverse" class="supPanel" style="display:none">
+<div style="border:2px solid #000;border-radius:12px;padding:12px;margin-top:14px;background:#fff">
+<h3 style="margin:0">↩️ REVERSE SUPPLIERS BILL - Reverse Unwanted Items Only</h3>
+<div class="flex">
+<div><label>Inv No *</label><input id="supRevInvNo" placeholder="e.g. INV-001"></div>
+<div><label>Ref No</label><input id="supRevRef" value="601"></div>
+<div><label>Supplier</label><select id="supRevSup"></select></div>
+<div><label>Date</label><input type="date" id="supRevDate"></div>
+<div><label>Location</label><select id="supRevStore"><option>LATTIES STORE</option><option>LATTIES VIP</option></select></div>
+</div>
+<button onclick="supRevLoad()" style="margin-top:8px;background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🔍 Load Bill</button>
+<h4>Items on Original Bill - tick to reverse</h4>
+<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#000;color:#fff"><th style="padding:8px">✓</th><th style="padding:8px;text-align:left">Item Name</th><th style="padding:8px;text-align:right">Qty</th><th style="padding:8px;text-align:right">Cost</th><th style="padding:8px;text-align:right">Amount</th></tr></thead><tbody id="supRevOriginal"></tbody></table></div>
+<button onclick="supRevAddSelected()" style="margin-top:8px;background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">⬇ Add Selected</button>
+<h4>Items to Reverse</h4>
+<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#000;color:#fff"><th style="padding:8px;text-align:left">Item</th><th style="padding:8px;text-align:right">Qty</th><th style="padding:8px;text-align:right">Cost</th><th style="padding:8px;text-align:right">Total</th><th style="padding:8px"></th></tr></thead><tbody id="supRevList"></tbody></table></div>
+<div class="flex" style="margin-top:10px"><div><label>Memo</label><input id="supRevMemo"></div><div><label>SUB TOTAL</label><b id="supRevSub">0</b></div><div><label>CREDIT TOTAL</label><b id="supRevCredit">0</b></div></div>
+<button class="green" onclick="supRevSave()" style="margin-top:10px">✅ Save Reverse Bill</button>
+</div>
+</div>
+<div id="supReport" class="print-area"></div>
+<div id="supplierBills"></div>
+<div id="supReturnsList" style="display:none"></div>
+<div style="display:none"><select id="supReportSelect"><option>All Suppliers</option></select><select id="retSup"></select><select id="retItem"></select><select id="retStore"></select><input id="retQty"><select id="retReason"><option>Damaged</option></select><input id="retNote"></div>
+</div>
+<div id="supInvoiceModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;padding:20px;overflow:auto"><div style="background:#fff;max-width:900px;margin:auto;border-radius:12px;padding:16px"><div style="display:flex;justify-content:space-between"><h3 id="supInvoiceModalTitle">Invoice</h3><button onclick="supCloseInvoiceModal()">✕ Close</button></div><div id="supInvoiceModalBody"></div></div></div>
+<div class="card"><h3>📑 Reports Centre - ALL HAVE DATE RANGE</h3><div id="reports"></div>
+<div class="rep-tabs">
+<button id="repTabBtn-z" class="active" onclick="showRepTab('z')">Z-REPORT</button>
+<button id="repTabBtn-daily" onclick="showRepTab('daily')">DAILY SALES REPORT BY</button>
+<button id="repTabBtn-rep" onclick="showRepTab('rep')">SALES BY SALES REP</button>
+<button id="repTabBtn-adv" onclick="showRepTab('adv')">ADVANCED REPORTS</button>
+<button id="repTabBtn-reorder" onclick="showRepTab('reorder')">ITEMS TO BE RE-ORDERED</button>
+<button id="repTabBtn-qty" onclick="showRepTab('qty')">ITEM QUANTITIES</button>
+<button id="repTabBtn-audit" onclick="showRepTab('audit')">AUDIT TRAIL</button>
+</div>
+<div id="repPanel-z" class="rep-panel active">
+<h4>📑 Z Report (incl Float) - No Expenses</h4>
+<div class="rep-filter">From <input type="date" id="zFrom"> To <input type="date" id="zTo"> Store <select id="zStore"><option>All Stores (Whole Business)</option></select><button onclick="printZReport()">Generate Z Report</button></div>
+<div id="zResult" class="print-area"></div>
+</div>
+<div id="repPanel-daily" class="rep-panel">
+<h4>📊 Daily Sales Report By</h4>
+<div class="rep-filter">From <input type="date" id="repFrom"> To <input type="date" id="repTo"></div>
+<div class="rep-filter">Show By <select id="repBy"><option>Category</option><option>Item</option><option>Location</option><option>Department</option></select> Category <select id="repCat"><option>All Categories</option></select> Item <select id="repItem"><option>All Items</option></select> Location <select id="repStore"><option>All Stores (Whole Business)</option></select> Department <select id="repDept"><option>All Departments</option></select><button onclick="filterSalesReport()">Filter</button></div>
+<div class="rep-filter"><label><input type="checkbox" id="repShowItems"> Show Items</label><label><input type="checkbox" id="repShowMargins"> Show Margins</label><label><input type="checkbox" id="repShowCurrency" checked> Show Currency</label></div>
+<div id="salesReportResult" class="print-area"></div>
+</div>
+<div id="repPanel-rep" class="rep-panel">
+<h4>👨‍💼 Reports By Sales Rep</h4>
+<div class="rep-filter">Sales Rep <select id="repBySalesRep"><option>All Sales Reps</option></select> From <input type="date" id="repSalesFrom"> To <input type="date" id="repSalesTo"> <button onclick="filterBySalesRep()">Generate Sales Rep Report</button></div>
+<div id="salesRepResult" class="print-area"></div>
+</div>
+<div id="repPanel-adv" class="rep-panel">
+<h4>🏆 Advanced Reports</h4>
+<div class="rep-filter">From <input type="date" id="advFrom"> To <input type="date" id="advTo"> <button onclick="renderAdvancedReports()">Generate All</button></div>
+<div id="advancedReports" class="print-area"></div>
+</div>
+<div id="repPanel-reorder" class="rep-panel">
+<h4>📦 Items To Be Re-Ordered - Stock At Or Below Reorder Level</h4>
+<div class="rep-filter">Location <select id="reorderStore"><option>All Stores (Whole Business)</option></select> <button onclick="renderReorderReport()">Show Items To Re-Order</button></div>
+<div id="reorderResult" class="print-area"></div>
+</div>
+<div id="repPanel-qty" class="rep-panel">
+<h4>📦 Item Quantities</h4>
+<div class="rep-filter">Show <select id="qtyFilter"><option value="with">Items With Quantities</option><option value="zero">Items With Zero Quantities</option><option value="negative">Items With Negative Quantities</option><option value="all">All Items</option></select> Location <select id="qtyStore"><option>All Stores (Whole Business)</option></select> <button onclick="renderItemQuantities()">Show</button></div>
+<div id="qtyResult" class="print-area"></div>
+</div>
+<div id="repPanel-audit" class="rep-panel">
+<h4>🔍 Audit Trail</h4>
+<div class="rep-filter">From <input type="date" id="audFrom"> To <input type="date" id="audTo"> <button onclick="renderOthers()">Filter</button></div>
+<div id="auditList"></div>
+</div>
+</div></div>
+</div>
+<div id="mpesaModal" class="mpesa-modal hidden" style="display:none"><div class="mpesa-box"><h2>📱 M-Pesa</h2><p id="mpesaModalText"></p><div class="spinner" id="mpesaSpinner"></div><p>Amount: <b id="mpesaModalAmt"></b> | Phone: <b id="mpesaModalPhone"></b></p><button class="green" id="mpesaConfirmBtn" onclick="confirmMpesaPayment()" style="display:none">✅ Confirm</button><button class="grey" onclick="closeMpesaModal()">Cancel</button></div></div>
+<script>function showRepTab(n){document.querySelectorAll('.rep-panel').forEach(function(p){p.classList.remove('active')});document.querySelectorAll('.rep-tabs button').forEach(function(b){b.classList.remove('active')});document.getElementById('repPanel-'+n).classList.add('active');document.getElementById('repTabBtn-'+n).classList.add('active');}</script>
+<script>document.addEventListener('click',function(e){var b=e.target.closest('.by-tabs button');if(!b)return;if(b.getAttribute('data-no-active'))return;var c=b.closest('.by-tabs');c.querySelectorAll('button').forEach(function(x){x.classList.remove('active')});b.classList.add('active');});</script>
+<script src="js/app.js?v=4"></script><script src="js/admin.js?v=3"></script><script src="js/pos.js?v=10"></script><script src="js/inventory.js?v=2"></script><script src="js/stocktake.js?v=1"></script><script src="js/suppliers.js?v=6"></script><script src="js/customers.js?v=4"></script><script src="js/reports.js?v=1"></script><script src="js/accounts.js?v=4"></script><script src="js/cashiers.js?v=2"></script>
+<script>window.addEventListener('load',function(){try{if(typeof renderPrinterSettings==='function')renderPrinterSettings();}catch(e){}});</script>
+</body></html>
