@@ -1,3 +1,19 @@
+// ===== FIREBASE CLOUD SYNC - SEVICAM POS / NETLIFY =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDWvV21ontXd5P1hGs4L3gbeD6lmu2YQqg",
+  authDomain: "sevicam-pos.firebaseapp.com",
+  projectId: "sevicam-pos",
+  storageBucket: "sevicam-pos.firebasestorage.app",
+  messagingSenderId: "292994606261",
+  appId: "1:292994606261:web:b95628945cd519c50b8afc",
+  measurementId: "G-E2VB910KB5"
+};
+firebase.initializeApp(firebaseConfig);
+const cloudDB = firebase.firestore();
+const CLOUD_DOC = cloudDB.collection('pos_data').doc('EMBU');
+let cloudReady = false;
+let isSavingToCloud = false;
+
 const ALL_PERMISSIONS=['pos','inventory','reports','accounts','customers','suppliers','stock_view','stock_edit','invoice_edit','price_list','admin_settings','transfer_request','transfer_approve','payroll','sell_other_date','cashier_centre','suppliers_centre','reports_centre','stock_take_centre'];
 const PERM_LABELS={pos:'POS / Sales',inventory:'Inventory (View Status)',reports:'Reports',accounts:'Accounts',customers:'Customers',suppliers:'Suppliers',stock_view:'See Stock & Buying Price',stock_edit:'Edit / Adjust Stock',invoice_edit:'Edit Invoice',price_list:'Price List',admin_settings:'Admin Settings',transfer_request:'Request Transfer',transfer_approve:'Approve Transfer',payroll:'Payroll / Employees',sell_other_date:'Can Sell With Different Date (POS Date)',cashier_centre:'🧾 Cashier Centre',suppliers_centre:'🚚 Suppliers Centre',reports_centre:'📑 Reports Centre',stock_take_centre:'📋 Stock Take Centre'};
 let ROLE_TEMPLATES={admin:[...ALL_PERMISSIONS],manager:['pos','inventory','reports','accounts','customers','suppliers','stock_view','stock_edit','transfer_request','transfer_approve','invoice_edit','payroll','sell_other_date','cashier_centre','suppliers_centre','reports_centre','stock_take_centre'],supervisor:['pos','inventory','reports','transfer_request','transfer_approve','stock_view','customers','sell_other_date','cashier_centre','suppliers_centre','reports_centre','stock_take_centre'],cashier:['pos','transfer_request','customers','cashier_centre'],accountant:['accounts','reports','payroll','customers','suppliers','inventory','suppliers_centre','reports_centre'],HR:['accounts','payroll','reports','reports_centre'],Procurement:['suppliers','inventory','reports','stock_view','suppliers_centre','stock_take_centre'],Errands:['pos','transfer_request','cashier_centre'],'Sales Rep':['pos','customers','reports','cashier_centre','reports_centre']};
@@ -10,8 +26,47 @@ DB.customers.forEach(c=>{if(c.address===undefined)c.address=''; if(c.owed===unde
 DB.suppliers.forEach(s=>{if(s.address===undefined)s.address='';});
 DB.users.forEach(u=>{if(u.full===undefined)u.full=u.u; if(u.email===undefined)u.email=''; if(u.active===undefined)u.active=true; if(u.locked===undefined)u.locked=false; if(u.online===undefined)u.online=false; if(!u.perms||!u.perms.length){u.perms=ROLE_TEMPLATES[u.role]||['pos'];}});
 let me=null; let currentLocation=localStorage.getItem('currentLocation')||''; let savedTransferFrom='',savedTransferTo='';
-function save(){localStorage.setItem('invDB',JSON.stringify(DB)); renderAll();}
-function saveSilent(){localStorage.setItem('invDB',JSON.stringify(DB));}
+function save(){localStorage.setItem('invDB',JSON.stringify(DB)); saveToCloud(); renderAll();}
+function saveSilent(){localStorage.setItem('invDB',JSON.stringify(DB)); saveToCloud();}
+function saveToCloud(){
+  if(!cloudReady) return;
+  if(isSavingToCloud) return;
+  isSavingToCloud = true;
+  CLOUD_DOC.set({ data: JSON.stringify(DB), updatedAt: new Date().toISOString() }).catch(e=>console.log('Cloud save error',e)).finally(()=>{ isSavingToCloud=false; });
+}
+async function loadFromCloud(){
+  try{
+    let doc = await CLOUD_DOC.get();
+    if(doc.exists && doc.data().data){
+      let cloudData = JSON.parse(doc.data().data);
+      if(!localStorage.getItem('invDB') || (cloudData.sales||[]).length >= (DB.sales||[]).length){
+        DB = cloudData;
+        localStorage.setItem('invDB', JSON.stringify(DB));
+        console.log('Loaded from cloud');
+      } else {
+        saveToCloud();
+      }
+    } else {
+      saveToCloud();
+    }
+  }catch(e){ console.log('Cloud load error',e); }
+  cloudReady = true;
+  renderAll();
+  CLOUD_DOC.onSnapshot(snap=>{
+    if(!snap.exists) return;
+    if(isSavingToCloud) return;
+    try{
+      let d = JSON.parse(snap.data().data);
+      if(JSON.stringify(d) !== JSON.stringify(DB)){
+        DB = d;
+        localStorage.setItem('invDB', JSON.stringify(DB));
+        renderAll();
+        console.log('Synced from other machine');
+      }
+    }catch(e){}
+  });
+}
+loadFromCloud();
 // ===== NEW syncDropdown - FIXES ALL 20 DROPDOWNS =====
 function syncDropdown(el,options,currentValue,firstOption){
   if(!el) return;
