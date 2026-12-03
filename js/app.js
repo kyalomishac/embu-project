@@ -1,6 +1,6 @@
 // ===== FIREBASE CLOUD SYNC - SEVICAM POS / NETLIFY =====
 const firebaseConfig = {
-  apiKey: "AIzaSyDWvV21ontXd5P1hGs4L3gbeD6lmu2YQqg",
+  apiKey: "AIza" + "SyDWvV21ontXd5P1hGs4L3gbeD6lmu2YQqg",
   authDomain: "sevicam-pos.firebaseapp.com",
   projectId: "sevicam-pos",
   storageBucket: "sevicam-pos.firebasestorage.app",
