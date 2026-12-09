@@ -334,6 +334,7 @@
 <button id="repTabBtn-reorder" onclick="showRepTab('reorder')">ITEMS TO BE RE-ORDERED</button>
 <button id="repTabBtn-qty" onclick="showRepTab('qty')">ITEM QUANTITIES</button>
 <button id="repTabBtn-audit" onclick="showRepTab('audit')">AUDIT TRAIL</button>
+<button id="repTabBtn-archive" onclick="showRepTab('archive')">📦 ARCHIVE</button>
 </div>
 <div id="repPanel-z" class="rep-panel active">
 <h4>📑 Z Report (incl Float) - No Expenses</h4>
@@ -372,6 +373,13 @@
 <div class="rep-filter">From <input type="date" id="audFrom"> To <input type="date" id="audTo"> <button onclick="renderOthers()">Filter</button></div>
 <div id="auditList"></div>
 </div>
+<div id="repPanel-archive" class="rep-panel">
+<h4>📦 Archive - Sales Older Than 90 Days</h4>
+<p style="font-size:13px">Recent sales under 90 days are NEVER touched. Only older sales move to EMBU_ARCHIVE.</p>
+<div class="rep-filter">From <input type="date" id="archFrom"> To <input type="date" id="archTo"> Store <select id="archStore"><option>All Stores (Whole Business)</option></select> Rep <select id="archRep"><option>All Sales Reps</option></select> Search <input id="archSearch" placeholder="Receipt / Customer / Rep"></div>
+<div class="rep-filter"><button onclick="archivePreview()">📦 Preview Archive (Safe - Moves Nothing)</button><button onclick="viewArchive()">👁️ View Archive</button><button onclick="renderArchiveSummaries()">📊 Monthly Summaries for Loan</button></div>
+<div id="archiveResult" class="print-area"></div>
+</div>
 </div></div>
 </div>
 <div id="mpesaModal" class="mpesa-modal hidden" style="display:none"><div class="mpesa-box"><h2>📱 M-Pesa</h2><p id="mpesaModalText"></p><div class="spinner" id="mpesaSpinner"></div><p>Amount: <b id="mpesaModalAmt"></b> | Phone: <b id="mpesaModalPhone"></b></p><button class="green" id="mpesaConfirmBtn" onclick="confirmMpesaPayment()" style="display:none">✅ Confirm</button><button class="grey" onclick="closeMpesaModal()">Cancel</button></div></div>
@@ -379,6 +387,6 @@
 <script>document.addEventListener('click',function(e){var b=e.target.closest('.by-tabs button');if(!b)return;if(b.getAttribute('data-no-active'))return;var c=b.closest('.by-tabs');c.querySelectorAll('button').forEach(function(x){x.classList.remove('active')});b.classList.add('active');});</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="js/app.js?v=4"></script><script src="js/admin.js?v=4"></script><script src="js/pos.js?v=11"></script><script src="js/inventory.js?v=3"></script><script src="js/stocktake.js?v=1"></script><script src="js/suppliers.js?v=6"></script><script src="js/customers.js?v=4"></script><script src="js/reports.js?v=1"></script><script src="js/accounts.js?v=4"></script><script src="js/cashiers.js?v=2"></script>
+<script src="js/app.js?v=4"></script><script src="js/admin.js?v=4"></script><script src="js/pos.js?v=11"></script><script src="js/inventory.js?v=3"></script><script src="js/stocktake.js?v=1"></script><script src="js/suppliers.js?v=6"></script><script src="js/customers.js?v=4"></script><script src="js/reports.js?v=1"></script><script src="js/archive.js?v=1"></script><script src="js/accounts.js?v=4"></script><script src="js/cashiers.js?v=2"></script>
 <script>window.addEventListener('load',function(){try{if(typeof renderPrinterSettings==='function')renderPrinterSettings();}catch(e){}});</script>
 </body></html>
