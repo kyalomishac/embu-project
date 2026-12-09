@@ -1,12 +1,13 @@
 // ===== js/pos.js - COMPLETE FILE - UNUSED SAME AMOUNT + SAVE ONLY + NO DEFAULT + HIDE USED HISTORY - LAYOUT IN INDEX.HTML =====
 let mpesaCheckoutID='',mpesaCode='',mpesaPaid=false;
 let splitMpesaAmount=0;
+let manualMpesaAmtConfirmed=0; // NEW: exact M-Pesa amount confirmed by Manual - used to block short payment
 
 function getPosDate(){let el=document.getElementById('posDate'); if(!el||!el.value)return new Date().toISOString().slice(0,10); return el.value;}
 function getCurrentCustomerName(){ return document.getElementById('posCustomer')?.value || 'Walk-in'; }
 function getCurrentPhone(){ return document.getElementById('mpesaPhone')?.value||''; }
 function clearAllMpesaFields(){
-  mpesaCode=''; mpesaPaid=false;
+  mpesaCode=''; mpesaPaid=false; manualMpesaAmtConfirmed=0;
   ['manualMpesaCode','manualMpesaPhone','manualMpesaCust','manualMpesaAmt','mpesaPhone','mpesaSearchInput'].forEach(id=>{ let el=document.getElementById(id); if(el) el.value=''; });
 }
 // ===== PRICE LEVELS: Gross = default, Last = lower second price =====
@@ -187,7 +188,7 @@ async function searchMpesaByCode(){
   out.innerHTML=`<div style="background:#fee2e2;padding:8px;border-radius:8px">❌ No payment found for <b>${input}</b> in this shop.<br>Try the other one: if you searched by Phone, try Code from SMS, and vice versa.<br>Ask customer for M-Pesa CODE from SMS.</div>`;
 }
 function useFoundCode(code, cust, phone, amt){
-  mpesaCode=''; mpesaPaid=false;
+  mpesaCode=''; mpesaPaid=false; manualMpesaAmtConfirmed=0;
   let codeEl=document.getElementById('manualMpesaCode'); let phoneEl=document.getElementById('manualMpesaPhone'); let custEl=document.getElementById('manualMpesaCust'); let amtEl=document.getElementById('manualMpesaAmt');
   if(codeEl) codeEl.value=code||'';
   if(phoneEl) phoneEl.value=phone||'';
@@ -208,7 +209,7 @@ function showMpesaFallback(amount, phone, custName){
   cleanupDemoPayment();
   let now = Date.now();
   let usedCodes = new Set((DB.sales||[]).map(s=>(s.mpesaCode||'').toUpperCase()));
-  if(mpesaCode && usedCodes.has(mpesaCode.toUpperCase())){ mpesaCode=''; mpesaPaid=false; }
+  if(mpesaCode && usedCodes.has(mpesaCode.toUpperCase())){ mpesaCode=''; mpesaPaid=false; manualMpesaAmtConfirmed=0; }
   let amt = amount; if(!amt || amt<=0) amt = DB.cart.reduce((a,c)=>a+c.sell*c.qty,0);
   if(!custName) custName = getCurrentCustomerName();
   let lbl=document.getElementById('unusedAmtLabel'); if(lbl) lbl.innerText=amt;
@@ -289,7 +290,7 @@ function addToCart(idx){let it=DB.items[idx]; let st=(it.stock&&it.stock[current
 function changeQty(i,d){let c=DB.cart[i]; if(!c)return; c.qty+=d; if(c.qty<=0)DB.cart.splice(i,1); save();}
 function removeFromCart(i){DB.cart.splice(i,1); save();}
 function renderCart(){
-  if(!DB.cart.length && mpesaCode){ mpesaCode=''; mpesaPaid=false; }
+  if(!DB.cart.length && mpesaCode){ mpesaCode=''; mpesaPaid=false; manualMpesaAmtConfirmed=0; }
   if(!document.getElementById('cart'))return; document.getElementById('cart').innerHTML=DB.cart.length?DB.cart.map((c,i)=>{let it=DB.items[c.idx]; let last=it?getItemLast(it):(c.lastPrice||0); let lvl=c.priceLevel||'gross'; let badge=lvl==='last' ? `<span style="background:#fef3c7;padding:2px 6px;border-radius:6px;font-size:11px">Last Price</span>` : `<span style="background:#dcfce7;padding:2px 6px;border-radius:6px;font-size:11px">Gross Price</span>`; let switchBtn=(last>0) ? ` <button onclick="toggleCartPrice(${i})" style="font-size:11px">${lvl==='last'?'↩ Use Gross':'💰 Use Last'}</button>` : ``; return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><span>${c.name} x ${c.qty} ${badge}</span><span>${c.sell*c.qty} <button onclick="changeQty(${i},1)">+</button> <button onclick="changeQty(${i},-1)">-</button> <button class="red" onclick="removeFromCart(${i})">x</button>${switchBtn}</span></div>`}).join(''):'<p>Cart empty</p>'; let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0); document.getElementById('cartTotal').innerText=DB.biz.currency+' '+tot; let lbl=document.getElementById('unusedAmtLabel'); if(lbl) lbl.innerText=tot; onCustomerChange(); updateChangeDisplay();}
 function updateChangeDisplay(){
   let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0); let mode=document.getElementById('payMode')?document.getElementById('payMode').value:'Cash'; let cash=+document.getElementById('cashGiven').value||0; let box=document.getElementById('changeDisplay'); if(!box)return;
@@ -298,7 +299,7 @@ function updateChangeDisplay(){
 }
 function closeMpesaModal(){document.getElementById('mpesaModal').classList.add('hidden'); document.getElementById('mpesaModal').style.display='none';}
 async function sendMpesaPrompt(){
-  mpesaPaid=false; mpesaCode='';
+  mpesaPaid=false; mpesaCode=''; manualMpesaAmtConfirmed=0;
   let phone=document.getElementById('mpesaPhone').value.trim(); let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0);
   if(!DB.cart.length)return alert('Cart empty'); if(phone.startsWith('0'))phone='254'+phone.slice(1);
   let mode=document.getElementById('payMode').value; let cashPart = mode=='Split Cash + M-Pesa' ? (+document.getElementById('cashGiven').value||0) : 0; let mpesaAmount = mode=='Split Cash + M-Pesa' ? Math.max(1, Math.round(tot-cashPart)) : Math.round(tot);
@@ -312,7 +313,7 @@ async function sendMpesaPrompt(){
 }
 async function checkMpesaStatus(){
   let modalText=document.getElementById('mpesaModalText');
-  for(let i=0;i<40;i++){ await new Promise(r=>setTimeout(r,3000)); try{ let res=await fetch('/.netlify/functions/mpesa-status?id='+mpesaCheckoutID); let d=await res.json(); if(modalText) modalText.innerText='Waiting for PIN... ('+(i+1)+'/40) Status: '+d.status; if(d.status=='PAID'){ mpesaCode=d.mpesaCode; mpesaPaid=true; closeMpesaModal(); let cust=getCurrentCustomerName(); let phone=getCurrentPhone(); let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0); alert('✅ M-Pesa CONFIRMED!\n\nCustomer: '+cust+'\nPhone: '+phone+'\nCode: '+mpesaCode+'\nAmount: KES '+tot+'\n\nCompleting sale automatically...'); setTimeout(()=>{ try{ checkout(); }catch(e){ alert('M-Pesa confirmed but auto-checkout failed: '+e.message+' - Please click COMPLETE SALE'); } }, 500); return; } if(d.status=='FAILED'){ alert('❌ M-Pesa Failed / Cancelled for '+getCurrentCustomerName()+' - Use MANUAL M-Pesa below'); closeMpesaModal(); return; } }catch(e){ console.log('poll error',e); } }
+  for(let i=0;i<40;i++){ await new Promise(r=>setTimeout(r,3000)); try{ let res=await fetch('/.netlify/functions/mpesa-status?id='+mpesaCheckoutID); let d=await res.json(); if(modalText) modalText.innerText='Waiting for PIN... ('+(i+1)+'/40) Status: '+d.status; if(d.status=='PAID'){ mpesaCode=d.mpesaCode; mpesaPaid=true; manualMpesaAmtConfirmed=splitMpesaAmount||DB.cart.reduce((a,c)=>a+c.sell*c.qty,0); closeMpesaModal(); let cust=getCurrentCustomerName(); let phone=getCurrentPhone(); let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0); alert('✅ M-Pesa CONFIRMED!\n\nCustomer: '+cust+'\nPhone: '+phone+'\nCode: '+mpesaCode+'\nAmount: KES '+tot+'\n\nCompleting sale automatically...'); setTimeout(()=>{ try{ checkout(); }catch(e){ alert('M-Pesa confirmed but auto-checkout failed: '+e.message+' - Please click COMPLETE SALE'); } }, 500); return; } if(d.status=='FAILED'){ alert('❌ M-Pesa Failed / Cancelled for '+getCurrentCustomerName()+' - Use MANUAL M-Pesa below'); closeMpesaModal(); return; } }catch(e){ console.log('poll error',e); } }
   alert('⏰ Still waiting for '+getCurrentCustomerName()+'...\nCheck if you got SMS code, then use MANUAL M-Pesa with that code below.'); closeMpesaModal();
 }
 function confirmMpesaPayment(){if(!mpesaPaid)return alert('Not confirmed yet'); closeMpesaModal();}
@@ -323,11 +324,37 @@ function manualMpesaConfirm(){
   let cust=(document.getElementById('manualMpesaCust').value||'').trim()||getCurrentCustomerName()||'Walk-in';
   let amt=+document.getElementById('manualMpesaAmt').value||0;
   let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0);
+  let mode=document.getElementById('payMode')?.value||'M-Pesa';
+  let cash=+document.getElementById('cashGiven').value||0;
   if(!code)return alert('Enter M-Pesa Code');
   if((DB.sales||[]).some(s=>(s.mpesaCode||'').toUpperCase()==code)) return alert('⛔ This M-Pesa Code '+code+' was ALREADY USED in a sale. Ask customer for a NEW code. You cannot reuse it.');
-  if(!amt)amt=tot;
-  if(!confirm('CONFIRM M-PESA?\n\nCustomer: '+cust+'\nPhone: '+phone+'\nCode: '+code+'\nAmount: '+amt+'\nCart Total: '+tot))return;
-  mpesaCode=code; mpesaPaid=true;
+  if(!DB.cart.length) return alert('Cart empty');
+  if(!amt) return alert('Enter M-Pesa Amount from customer SMS. Cannot confirm with 0.');
+  // ===== NEW: BLOCK SHORT PAYMENT =====
+  if(mode=='M-Pesa'){
+    if(amt < tot){
+      manualMpesaAmtConfirmed=0; mpesaPaid=false; mpesaCode='';
+      return alert('❌ M-PESA SHORT!\n\nCart Total: KES '+tot+'\nM-Pesa Received: KES '+amt+'\nShort By: KES '+(tot-amt)+'\n\nAsk customer to send remaining KES '+(tot-amt)+' OR change to Split Cash + M-Pesa and enter Cash part.\n\nSale NOT completed.');
+    }
+    if(amt > tot){
+      if(!confirm('⚠️ M-Pesa is MORE than total.\n\nTotal: KES '+tot+'\nM-Pesa: KES '+amt+'\nOver by: KES '+(amt-tot)+'\n\nContinue with this amount?')) return;
+    }
+  }
+  if(mode=='Split Cash + M-Pesa'){
+    if(cash<=0) return alert('Split: Enter Cash part first in Cash Given (e.g. 500), then Confirm M-Pesa for the rest.');
+    if(cash>=tot) return alert('Cash already covers total. Use Cash mode.');
+    let neededMpesa = tot - cash;
+    if(amt < neededMpesa){
+      manualMpesaAmtConfirmed=0; mpesaPaid=false; mpesaCode='';
+      return alert('❌ SPLIT SHORT!\n\nTotal: KES '+tot+'\nCash Entered: KES '+cash+'\nM-Pesa Needed: KES '+neededMpesa+'\nM-Pesa Received: KES '+amt+'\nShort By: KES '+(neededMpesa-amt)+'\n\nAsk customer to send remaining KES '+(neededMpesa-amt)+' M-Pesa OR add more Cash.\n\nSale NOT completed.');
+    }
+    if(amt > neededMpesa){
+      if(!confirm('⚠️ M-Pesa is MORE than needed for Split.\n\nTotal: KES '+tot+'\nCash: KES '+cash+'\nM-Pesa Needed: KES '+neededMpesa+'\nM-Pesa Received: KES '+amt+'\nOver by: KES '+(amt-neededMpesa)+'\n\nContinue?')) return;
+    }
+  }
+  // ===== END NEW CHECK =====
+  if(!confirm('CONFIRM M-PESA?\n\nCustomer: '+cust+'\nPhone: '+phone+'\nCode: '+code+'\nAmount: '+amt+'\nCart Total: '+tot+(mode=='Split Cash + M-Pesa' ? '\nCash: '+cash+' + M-Pesa Needed: '+(tot-cash) : '')))return;
+  mpesaCode=code; mpesaPaid=true; manualMpesaAmtConfirmed=amt;
   DB.manualMpesa=DB.manualMpesa||[];
   if(!DB.manualMpesa.some(m=>(m.code||'').toUpperCase()==code)){ DB.manualMpesa.push({code,phone,customer:cust,amount:amt,cartTotal:tot,date:new Date().toLocaleString(),ts:Date.now(),cashier:me.u,store:currentLocation}); }
   saveSilent(); renderManualMpesaList();
@@ -356,6 +383,10 @@ function checkout(){
   if(!isCredit){
     if((mode=='M-Pesa'||isSplit)&&!mpesaPaid)return alert('M-Pesa not confirmed - Send STK or Manual Confirm first');
     if((mode=='M-Pesa'||isSplit)&&mpesaCode&&mpesaCode!='-'&&(DB.sales||[]).some(s=>(s.mpesaCode||'').toUpperCase()==mpesaCode.toUpperCase())) return alert('⛔ This M-Pesa Code '+mpesaCode+' was ALREADY USED. Use a new code.');
+    // NEW: 2nd guard - even if mpesaPaid is true, amount must cover total
+    if(mode=='M-Pesa' && manualMpesaAmtConfirmed>0 && manualMpesaAmtConfirmed < tot) return alert('❌ M-Pesa SHORT! Received KES '+manualMpesaAmtConfirmed+' but Total is KES '+tot+'. Short KES '+(tot-manualMpesaAmtConfirmed)+'. Sale blocked.');
+    if(isSplit && manualMpesaAmtConfirmed>0 && (cash + manualMpesaAmtConfirmed) < tot) return alert('❌ SPLIT SHORT! Cash KES '+cash+' + M-Pesa KES '+manualMpesaAmtConfirmed+' = KES '+(cash+manualMpesaAmtConfirmed)+' but Total is KES '+tot+'. Short KES '+(tot-cash-manualMpesaAmtConfirmed)+'. Sale blocked.');
+    if(isSplit && manualMpesaAmtConfirmed==0 && splitMpesaAmount>0 && (cash + splitMpesaAmount) < tot) return alert('❌ SPLIT SHORT! Cash + STK M-Pesa does not cover total. Sale blocked.');
     if(mode=='Cash'&&cash<tot)return alert('Cash less than total');
     if(isSplit && cash<=0) return alert('Split: Enter Cash part in Cash Given');
     if(isSplit && cash>=tot) return alert('Split: Cash already covers total');
