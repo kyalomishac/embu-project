@@ -9,7 +9,14 @@ function custSelName(){ return document.getElementById('custSel')?.value || (cus
 function custFind(n){ return custGetCustomers().find(s=>s.name===n); }
 
 // ===== COLLAPSED - SHOW ONLY ONE FLOW AT A TIME =====
+function custClearReturnForm(){
+  window._custReturnSale=null; window._custReturnItems=[]; window._custReturnSaleNo=''; window._custReturnSaleStore=''; window._custReturnFromArchive=false;
+  ['custReturnReceipt','custReturnQty','custReturnReason'].forEach(id=>{ let e=document.getElementById(id); if(e) e.value=''; });
+  let el=document.getElementById('custReturnItems'); if(el) el.innerHTML='<p style="color:#999">Enter Receipt Number and click Search to load items.</p>';
+}
 function custHideAll(){
+  // NEW: Returns are already in Cashiers Centre + Z-Report - clear working return when tab is closed
+  custClearReturnForm();
   ['custAddEditBox','custTransBox','custQuoteBox','custReturnBox','custLoyaltyBox','custHeaderCard'].forEach(id=>{let e=document.getElementById(id); if(e) e.style.display='none';});
   let d=document.getElementById('custDetailArea'); if(d) d.style.display='none';
   let h=document.getElementById('custHint'); if(h) h.style.display='block';
@@ -53,6 +60,7 @@ function custShowFlow(flow){
     let n=custSelName(); if(!n) { alert('Choose Customer first'); custHideAll(); return; }
     if(bal) bal.style.display='flex'; if(dateRow) dateRow.style.display='flex'; if(tabs) tabs.style.display='flex'; if(list) list.style.display='block';
     let b=document.getElementById('custReturnBox'); if(b) b.style.display='block';
+    custClearReturnForm();
     custSetTab('returns'); return;
   }
   if(flow==='loyalty'){
@@ -178,7 +186,7 @@ function custReturnFilter(){
       if(cNorm===qNorm) return true;
       if(cNorm.includes(qNorm) || qNorm.includes(cNorm)) return true;
       let cDigits=String(c).replace(/\D/g,'');
-      if(qDigits && cDigits && (cDigits===qDigits || cDigits.includes(qDigits) || qDigits.includes(cDigits))) return true;
+      if(qDigits && cDigits && (cDigits===qDigits || cDigits.includes(cDigits) || qDigits.includes(cDigits))) return true;
     }
     return false;
   };
@@ -254,7 +262,11 @@ function custSaveReturn(){
     DB.movements.unshift({date:new Date().toLocaleString(),item:l.name,type:'Return',qty:+l.qty,store:saleStore,user:(typeof me!=='undefined'&&me)?me.u:'system',cat:item.cat||'',dept:item.dept||''});
   });
   if(typeof audit==='function') audit('SALES RETURN', 'Receipt '+rec+' - '+lines.map(l=>l.qty+'x '+l.name).join(', ')+' - Total '+total+' - Stock restored to '+saleStore);
-  if(typeof save==='function') save(); document.getElementById('custReturnBox').style.display='none'; custRender(); alert('✅ Return Saved: '+total.toLocaleString()+' for '+name+'\nReceipt: '+rec+'\nStock restored to: '+saleStore);
+  if(typeof save==='function') save();
+  // NEW: Clear working return after save - record stays in Cashiers Centre + Z-Report, not in this tab
+  document.getElementById('custReturnBox').style.display='none';
+  custClearReturnForm();
+  custRender(); alert('✅ Return Saved: '+total.toLocaleString()+' for '+name+'\nReceipt: '+rec+'\nStock restored to: '+saleStore+'\n\nRecord is now in Cashiers Centre + Z-Report.');
 }
 // 6. LOYALTY
 function custSaveLoyalty(){
@@ -291,7 +303,7 @@ function custRender(){
   // FIXED: Details tab - show details card only, hide list
   if(tab==='details'){ let h=document.getElementById('custHeaderCard'); if(h) h.style.display='block'; area.innerHTML=''; return; }
   if(tab==='quotes'){ let qs=custGetQuotes().filter(q=>q.customer===name); area.innerHTML=`<h4>🧾 Quotations - ${name} (${qs.length})</h4>`+(qs.length?qs.map(q=>`<div style="border:1px solid #ddd;border-radius:8px;padding:8px;margin:6px 0"><b>${q.ref}</b> - ${q.date} - Total: <b>${q.amount.toLocaleString()}</b> - ${q.status}<br>${(q.lines||[]).map(l=>l.qty+'x '+l.name+' @ '+l.price).join(', ')}</div>`).join(''):'<p style="color:#999">No quotations</p>'); return; }
-  if(tab==='returns'){ let rs=custGetReturns().filter(r=>r.customer===name); area.innerHTML=`<h4>↩️ Sales Returns - ${name} (${rs.length})</h4>`+(rs.length?rs.map(r=>`<div style="border:1px solid #ddd;border-radius:8px;padding:8px;margin:6px 0"><b>Receipt: ${r.receipt}</b> - ${r.date} - Amount: <b>${r.amount.toLocaleString()}</b> - ${r.reason}<br>${(r.lines||[]).map(l=>l.qty+'x '+l.name).join(', ')}</div>`).join(''):'<p style="color:#999">No returns</p>'); return; }
+  if(tab==='returns'){ area.innerHTML=`<h4>↩️ Sales Returns - ${name}</h4><p style="color:#666">Returns are <b>NOT listed here anymore</b> — they disappear after you close this tab.<br>They are already saved in <b>Cashiers Centre</b> (red Return row) and in <b>Z-Report / Reports</b>.<br><br>To do a new return, enter Receipt Number above and click Search.</p>`; return; }
   if(tab==='loyalty'){ custLoyaltySearch(); let el=document.getElementById('custLoyaltyResult'); area.innerHTML=`<h4>⭐ Loyalty - ${name}</h4>`+(el?el.innerHTML:''); return; }
   area.innerHTML=`<h4>📒 Account - ${name} | ${from||'...'} to ${to||'...'}</h4><p style="font-size:12px;color:#666">Click a row to select it for Edit / Delete to Nullify.</p>`+`<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:800px"><thead><tr style="background:#111827;color:#fff"><th style="padding:8px;text-align:left">Ref / Receipt</th><th style="padding:8px;text-align:left">Date</th><th style="padding:8px;text-align:left">Type</th><th style="padding:8px;text-align:left">Description</th><th style="padding:8px;text-align:right">Debit (+)</th><th style="padding:8px;text-align:right">Credit (-)</th><th style="padding:8px;text-align:right">Balance</th></tr></thead><tbody><tr style="background:#eff6ff"><td colspan="4" style="padding:8px"><b>Balance B/F (incl Opening)</b></td><td style="padding:8px;text-align:right">-</td><td style="padding:8px;text-align:right">-</td><td style="padding:8px;text-align:right"><b>${balBefore.toLocaleString()}</b></td></tr>${rows.map((l,i)=>{let sel=window._custSelectedId===l.id; return `<tr onclick="window._custSelectedId=${l.id};custRender()" style="border-bottom:1px solid #eee;cursor:pointer;${sel?'background:#fef08a':''}"><td style="padding:8px"><b>${l.ref}</b></td><td style="padding:8px">${l.date}</td><td style="padding:8px"><b>${l.type}</b></td><td style="padding:8px">${l.desc}<br><small style="color:#888">${l.track||''} ${l.method||''}</small></td><td style="padding:8px;text-align:right">${l.debit?l.debit.toLocaleString():''}</td><td style="padding:8px;text-align:right">${l.credit?l.credit.toLocaleString():''}</td><td style="padding:8px;text-align:right"><b>${running[i].toLocaleString()}</b></td></tr>`}).join('')}</tbody><tfoot><tr style="font-weight:900;background:#f5f3ff"><td colspan="4" style="padding:10px">TOTALS</td><td style="padding:10px;text-align:right">${totDebit.toLocaleString()}</td><td style="padding:10px;text-align:right">${totCredit.toLocaleString()}</td><td style="padding:10px;text-align:right">${finalBal.toLocaleString()}</td></tr></tfoot></table></div>`;
 }
