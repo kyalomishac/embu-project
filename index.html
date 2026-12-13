@@ -143,8 +143,6 @@
 </div>
 <div id="custReturnBox" style="display:none;border:2px solid #000;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
 <h4 style="margin:0">5️⃣ Sales Returns - New Sales Return</h4>
-<div style="border:1px solid #ddd;border-radius:10px;padding:10px;background:#fff;margin:10px 0"><b>🔍 Search Record</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><div style="flex:1"><label>Ref. No</label><input id="custSearchRef" placeholder="Ref No" oninput="custRender()"></div><div style="flex:1"><label>Receipt No. (for Returns)</label><input id="custSearchReceipt" placeholder="Receipt No" oninput="custRender()"></div><div style="flex:1"><label>Track / LPO</label><input id="custSearchTrack" placeholder="Track / LPO" oninput="custRender()"></div></div>
-<div style="display:flex;gap:6px;margin-top:6px"><button onclick="custRender()" style="flex:1;background:#000;color:#fff;font-weight:800;border:none;padding:8px;border-radius:8px">🔍 Search</button><button onclick="custClearSearch()" style="flex:1;background:#facc15;color:#000;font-weight:800;border:none;padding:8px;border-radius:8px">Clear</button></div></div>
 <div class="flex"><input id="custReturnReceipt" placeholder="Enter Receipt Number * e.g. REC-001"><button onclick="custReturnFilter()">🔍 Filter - Show Items Sold On That Receipt</button><button onclick="custReturnSelectAll()" style="background:#facc15;color:#000;font-weight:800;border:none;padding:8px 12px;border-radius:8px">SELECT ALL</button></div>
 <div id="custReturnItems"></div>
 <div class="flex"><input id="custReturnQty" type="number" placeholder="Qty to Return (for selected item)"><input id="custReturnReason" placeholder="Reason e.g. Damaged / Wrong item"></div>
