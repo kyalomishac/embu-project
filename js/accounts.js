@@ -4,6 +4,7 @@ var accOtherTab = 'stock';
 var accEditOtherId = null;
 var accEditExpId = null;
 var accDates = {};
+var accEditEmpId = null;
 
 function accToday(){ return new Date().toISOString().slice(0,10); }
 function accGetRange(key){ if(!accDates[key]) accDates[key] = {from: accToday(), to: accToday()}; return accDates[key]; }
@@ -293,31 +294,141 @@ function accFinResultHTML(type,from,to){
   return `<h4>⚖️ Trial Balance — ${from} to ${to}</h4><table style="width:100%;max-width:700px"><thead><tr style="background:#000;color:#fff"><th style="padding:8px;text-align:left">Account</th><th style="padding:8px;text-align:right">Debit</th><th style="padding:8px;text-align:right">Credit</th></tr></thead><tbody>${tbRows.map(r=>`<tr><td style="padding:8px">${r[0]}</td><td style="padding:8px;text-align:right">${r[1]?accMoney(r[1]):'-'}</td><td style="padding:8px;text-align:right">${r[2]?accMoney(r[2]):'-'}</td></tr>`).join('')}<tr style="background:#facc15;font-weight:900"><td style="padding:8px">TOTALS</td><td style="padding:8px;text-align:right">${accMoney(tDeb)}</td><td style="padding:8px;text-align:right">${accMoney(tCred)}</td></tr></tbody></table><p style="font-size:12px">Difference: ${accMoney(tDeb-tCred)}</p>`;
 }
 
-// ---------- 9. PAYROLL ----------
+// ---------- 9. PAYROLL - STAFF NO / ID NO / ACCOUNT NO / EDITABLE / REMAINING / DAILY NO ADVANCE / REWARD / NEXT MONTH / PAYMENT REPORT ----------
+function accEmpName(e){ return e.name||e.full||''; }
+function accEmpPayPeriod(e){ return e.payPeriod||e.payable||e.payType||'Monthly'; }
+function accEmpType(e){ return e.employment||e.empType||e.type||'Permanent'; }
+function accEmpSalary(e){ return accNum(e.salary??e.pay??e.expectedSalary??0); }
+function accEmpPayrollFor(e, periodKey, isAnnual){
+  let name=accEmpName(e);
+  return (DB.payroll||[]).filter(p=>{
+    if((p.employee||p.name||'')!==name) return false;
+    let d=String(p.date||p.month||'').slice(0,10);
+    if(isAnnual) return d.slice(0,4)===periodKey;
+    return d.slice(0,7)===periodKey;
+  });
+}
+function accEmpRemaining(e, refDate){
+  let period=accEmpPayPeriod(e); let salary=accEmpSalary(e); let d=String(refDate||accToday());
+  if(period==='Daily'){
+    let m=d.slice(0,7); let list=accEmpPayrollFor(e,m,false);
+    let pen=list.filter(p=>p.type==='Penalty'||p.type==='Deduction').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let paid=list.filter(p=>p.type==='Salary'||p.type==='Reward').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let rew=list.filter(p=>p.type==='Reward').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    return {expected:salary, adv:0, pen:pen, paid:paid, reward:rew, remaining:0, cleared:false, nextRemaining:0, label:'Daily — Pay per day, no Advance', monthlyEquiv:0};
+  }
+  if(period==='Annual'){
+    let y=d.slice(0,4); let list=accEmpPayrollFor(e,y,true);
+    let adv=list.filter(p=>p.type==='Advance').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let pen=list.filter(p=>p.type==='Penalty'||p.type==='Deduction').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let paid=list.filter(p=>p.type==='Salary').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let rew=list.filter(p=>p.type==='Reward').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let remaining=salary-adv-pen-paid;
+    let cleared=remaining<=0 && (paid+adv+pen)>=salary;
+    let nextY=String(+y+1);
+    let nextList=accEmpPayrollFor(e,nextY,true);
+    let nAdv=nextList.filter(p=>p.type==='Advance').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let nPen=nextList.filter(p=>p.type==='Penalty'||p.type==='Deduction').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    let nPaid=nextList.filter(p=>p.type==='Salary').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+    return {expected:salary, adv:adv, pen:pen, paid:paid, reward:rew, remaining:remaining, cleared:cleared, nextRemaining:salary-nAdv-nPen-nPaid, label:'Annual (P.A) — Remaining This Year', monthlyEquiv:salary/12, nextLabel:'Next Year'};
+  }
+  let m=d.slice(0,7); let list=accEmpPayrollFor(e,m,false);
+  let adv=list.filter(p=>p.type==='Advance').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  let pen=list.filter(p=>p.type==='Penalty'||p.type==='Deduction').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  let paid=list.filter(p=>p.type==='Salary').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  let rew=list.filter(p=>p.type==='Reward').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  let remaining=salary-adv-pen-paid;
+  let cleared=remaining<=0 && (paid+adv+pen)>=salary;
+  let dt=new Date(d.slice(0,7)+'-01'); dt.setMonth(dt.getMonth()+1);
+  let nextM=dt.toISOString().slice(0,7);
+  let nextList=accEmpPayrollFor(e,nextM,false);
+  let nAdv=nextList.filter(p=>p.type==='Advance').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  let nPen=nextList.filter(p=>p.type==='Penalty'||p.type==='Deduction').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  let nPaid=nextList.filter(p=>p.type==='Salary').reduce((a,p)=>a+accNum(p.amount??p.amt),0);
+  return {expected:salary, adv:adv, pen:pen, paid:paid, reward:rew, remaining:remaining, cleared:cleared, nextRemaining:salary-nAdv-nPen-nPaid, label:'Monthly — Remaining This Month', monthlyEquiv:0, nextLabel:'Next Month'};
+}
 function accPayrollHTML(){
   let r=accGetRange('payroll');
-  return `<h4>👨‍💼 Payroll — Employees / Advances / Salaries / Penalties</h4>
-  <div style="border:2px solid #000;border-radius:10px;padding:10px;margin-bottom:10px"><h4 style="margin:0">➕ Add Employee</h4><div class="flex"><input id="accEmpName" placeholder="Employee Name *"><input id="accEmpPhone" placeholder="Phone"><input id="accEmpRole" placeholder="Role e.g. cashier"><input id="accEmpPay" type="number" placeholder="Expected Monthly Salary *"></div><button class="green" onclick="accAddEmployee()" style="margin-top:8px">➕ Add Employee</button></div>
-  <div style="border:2px solid #000;border-radius:10px;padding:10px"><h4 style="margin:0">💰 Payroll Action</h4><div class="flex"><select id="accPayEmp"></select><select id="accPayType"><option>Salary</option><option>Advance</option><option>Penalty</option><option>Deduction</option></select><input id="accPayAmt" type="number" placeholder="Amount *"><input type="date" id="accPayDate" value="${accToday()}"><input id="accPayReason" placeholder="Reason * for Advance / Penalty"></div><button class="green" onclick="accSavePayroll()" style="margin-top:8px">💾 Save Payroll Action</button></div>
-  <div style="margin-top:10px"><h4>Employees</h4><div>${accEmpListHTML()}</div></div>
-  <div style="margin-top:10px"><h4>Payroll History</h4>${accDateInputs('payroll','accPayrollFrom','accPayrollTo','Payroll Date Range')}<div>${accPayListHTML(r.from,r.to)}</div></div>`;
+  let editing=null;
+  if(accEditEmpId){ editing=(DB.employees||[]).find(x=>String(x.id)===String(accEditEmpId)); }
+  return `<h4>👨‍💼 Payroll — Employees / Advances / Salaries / Penalties / Rewards</h4>
+  <div style="border:2px solid #000;border-radius:10px;padding:10px;margin-bottom:10px"><h4 style="margin:0">${editing?'✏️ Edit Employee — '+accEmpName(editing):'➕ Add Employee'}</h4>
+  <div class="flex"><input id="accEmpStaffNo" placeholder="Staff Number * e.g. STF-001" value="${editing?(editing.staffNo||''):''}"><input id="accEmpName" placeholder="Employee Name *" value="${editing?accEmpName(editing):''}"><input id="accEmpIdNo" placeholder="ID Number *" value="${editing?(editing.idNo||''):''}"><input id="accEmpPhone" placeholder="Phone" value="${editing?(editing.phone||''):''}"></div>
+  <div class="flex" style="margin-top:8px"><input id="accEmpAccount" placeholder="Account Number (Bank)" value="${editing?(editing.accountNo||''):''}"><input id="accEmpRole" placeholder="Role e.g. cashier" value="${editing?(editing.role||''):''}"><select id="accEmpEmployment"><option value="Permanent" ${editing && accEmpType(editing)==='Casual'?'':'selected'}>Permanent</option><option value="Casual" ${editing && accEmpType(editing)==='Casual'?'selected':''}>Casual</option></select><select id="accEmpPayPeriod"><option value="Monthly" ${editing && accEmpPayPeriod(editing)==='Annual'?'':'selected'} ${editing && accEmpPayPeriod(editing)==='Daily'?'':'selected'}>Monthly</option><option value="Annual" ${editing && accEmpPayPeriod(editing)==='Annual'?'selected':''}>Annual (P.A)</option><option value="Daily" ${editing && accEmpPayPeriod(editing)==='Daily'?'selected':''}>Daily</option></select></div>
+  <div class="flex" style="margin-top:8px"><input id="accEmpPay" type="number" placeholder="Expected Salary * (Monthly / Annual / Daily)" value="${editing?accEmpSalary(editing):''}"><select id="accEmpStore"></select></div>
+  <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="green" onclick="accAddEmployee()">${editing?'💾 Update Employee':'➕ Add Employee'}</button>${editing?`<button onclick="accCancelEditEmp()">Cancel Edit</button>`:''}<button onclick="accPrintEmployees()" style="background:#000;color:#fff">🖨️ Print All Employees</button></div>
+  <p style="font-size:12px;color:#666">Daily = No Advance. Monthly / Annual (P.A) = Advance allowed for Permanent AND Casual. Salary can be increased / reduced by Edit. Reward is bonus, does not reduce Remaining.</p></div>
+  <div style="border:2px solid #000;border-radius:10px;padding:10px"><h4 style="margin:0">💰 Payroll Action</h4><div class="flex"><select id="accPayEmp"></select><select id="accPayType"><option>Salary</option><option>Advance</option><option>Penalty</option><option>Deduction</option><option>Reward</option></select><input id="accPayAmt" type="number" placeholder="Amount *"><input type="date" id="accPayDate" value="${accToday()}"><input id="accPayReason" placeholder="Reason * for Advance / Penalty / Reward"></div><button class="green" onclick="accSavePayroll()" style="margin-top:8px">💾 Save Payroll Action</button></div>
+  <div style="margin-top:10px"><h4>Employees — Remaining Salary (This Month / This Year)</h4><div>${accEmpListHTML()}</div></div>
+  <div style="margin-top:10px"><h4>Payroll History</h4>${accDateInputs('payroll','accPayrollFrom','accPayrollTo','Payroll Date Range')}<div>${accPayListHTML(r.from,r.to)}</div></div>
+  <div style="border:2px solid #000;border-radius:10px;padding:10px;margin-top:10px"><h4 style="margin:0">🖨️ Print Employee Payment Report — e.g. 1 Year</h4><p style="font-size:12px">Choose Employee + Date Range above, then Print. For 1 year: From 2026-01-01 To 2026-12-31.</p><div class="flex"><select id="accPayReportEmp"></select><button onclick="accPrintEmpPaymentReport()" style="background:#000;color:#fff">🖨️ Print Employee Payment Report</button></div></div>`;
 }
 function accEmpListHTML(){
-  setTimeout(()=>{ let s=document.getElementById('accPayEmp'); if(s) syncDropdown(s,(DB.employees||[]).map(e=>({v:e.name||e.full,t:e.name||e.full})),null,'Select Employee'); },0);
-  return `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#000;color:#fff"><th style="padding:8px;text-align:left">Name</th><th style="padding:8px;text-align:left">Phone</th><th style="padding:8px;text-align:left">Role</th><th style="padding:8px;text-align:right">Monthly Salary</th><th style="padding:8px"></th></tr></thead><tbody>${(DB.employees||[]).length?(DB.employees||[]).map((e,i)=>`<tr><td style="padding:8px">${e.name||e.full}</td><td style="padding:8px">${e.phone||''}</td><td style="padding:8px">${e.role||''}</td><td style="padding:8px;text-align:right">${accMoney(e.salary??e.pay)}</td><td style="padding:8px"><button onclick="accDeleteEmployee(${i})">🗑️</button></td></tr>`).join(''):`<tr><td colspan="5" style="padding:12px;text-align:center">No employees yet.</td></tr>`}</tbody></table></div>`;
+  setTimeout(()=>{ let s=document.getElementById('accPayEmp'); if(s) syncDropdown(s,(DB.employees||[]).map(e=>({v:accEmpName(e),t:accEmpName(e)})),null,'Select Employee'); let st=document.getElementById('accEmpStore'); if(st) syncDropdown(st, DB.stores||[], null, null); let rs=document.getElementById('accPayReportEmp'); if(rs) syncDropdown(rs, [{v:'All',t:'All Employees'}].concat((DB.employees||[]).map(e=>({v:accEmpName(e),t:accEmpName(e)+' ('+(e.staffNo||'')+')'}))), null, null); },0);
+  let today=accToday();
+  return `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#000;color:#fff"><th style="padding:8px;text-align:left">Staff No</th><th style="padding:8px;text-align:left">Name</th><th style="padding:8px;text-align:left">ID No</th><th style="padding:8px;text-align:left">Phone</th><th style="padding:8px;text-align:left">Account No</th><th style="padding:8px;text-align:left">Permanent / Casual</th><th style="padding:8px;text-align:left">Payable</th><th style="padding:8px;text-align:right">Expected Salary</th><th style="padding:8px;text-align:right">Advance</th><th style="padding:8px;text-align:right">Penalty</th><th style="padding:8px;text-align:right">Paid</th><th style="padding:8px;text-align:right">Remaining</th><th style="padding:8px"></th></tr></thead><tbody>${(DB.employees||[]).length?(DB.employees||[]).map((e,i)=>{
+    let bal=accEmpRemaining(e, today);
+    let periodLabel=accEmpPayPeriod(e)==='Annual' ? 'Annual (P.A)<br><small>Monthly: '+accMoney(bal.monthlyEquiv)+'</small>' : accEmpPayPeriod(e)==='Daily' ? 'Daily' : 'Monthly';
+    return `<tr><td style="padding:8px;font-weight:900">${e.staffNo||'-'}</td><td style="padding:8px">${accEmpName(e)}</td><td style="padding:8px">${e.idNo||'-'}</td><td style="padding:8px">${e.phone||''}</td><td style="padding:8px">${e.accountNo||'-'}</td><td style="padding:8px">${accEmpType(e)}</td><td style="padding:8px">${periodLabel}</td><td style="padding:8px;text-align:right">${accMoney(bal.expected)}</td><td style="padding:8px;text-align:right">${accMoney(bal.adv)}</td><td style="padding:8px;text-align:right">${accMoney(bal.pen)}</td><td style="padding:8px;text-align:right">${accMoney(bal.paid)}</td><td style="padding:8px;text-align:right;font-weight:900;background:#fef08a">${accEmpPayPeriod(e)==='Daily' ? 'Pay per day' : (bal.cleared ? '✅ Cleared<br><small>'+(bal.nextLabel||'Next Month')+': '+accMoney(bal.nextRemaining)+'</small>' : accMoney(bal.remaining))}${bal.reward?'<br><small style="color:#059669">+ Reward: '+accMoney(bal.reward)+'</small>':''}</td><td style="padding:8px"><button onclick="accEditEmployee(${i})">✏️ Edit</button> <button onclick="accDeleteEmployee(${i})">🗑️</button></td></tr>`;
+  }).join(''):`<tr><td colspan="13" style="padding:12px;text-align:center">No employees yet.</td></tr>`}</tbody></table></div><p style="font-size:12px;color:#666">Remaining = Expected - Advance - Penalty - Salary Paid. Reward is bonus, does not reduce Remaining. For Annual, this is for THIS YEAR. For Monthly, for THIS MONTH. When cleared, Next Month / Next Year shows automatically.</p>`;
 }
 function accPayListHTML(from,to){
   let list=(DB.payroll||[]).filter(p=>accInRange(p.date||p.month,from,to)); let tot=list.reduce((a,p)=>a+accNum(p.amount??p.amt),0);
   return `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#000;color:#fff"><th style="padding:8px;text-align:left">Date</th><th style="padding:8px;text-align:left">Employee</th><th style="padding:8px;text-align:left">Type</th><th style="padding:8px;text-align:left">Reason</th><th style="padding:8px;text-align:right">Amount</th><th style="padding:8px"></th></tr></thead><tbody>${list.length?list.map(p=>`<tr><td style="padding:8px">${(p.date||'').slice(0,10)}</td><td style="padding:8px">${p.employee||p.name||''}</td><td style="padding:8px">${p.type||''}</td><td style="padding:8px">${p.reason||''}</td><td style="padding:8px;text-align:right">${accMoney(p.amount??p.amt)}</td><td style="padding:8px"><button onclick="accDeletePayroll('${p.id}')">🗑️</button></td></tr>`).join(''):`<tr><td colspan="6" style="padding:12px;text-align:center">No payroll records in ${from} to ${to}.</td></tr>`}<tr style="background:#facc15;font-weight:900"><td colspan="4" style="padding:8px">TOTAL PAYROLL (${from} to ${to})</td><td style="padding:8px;text-align:right">${accMoney(tot)}</td><td></td></tr></tbody></table></div>`;
 }
 function accAddEmployee(){
-  let name=document.getElementById('accEmpName').value.trim(), phone=document.getElementById('accEmpPhone').value.trim(), role=document.getElementById('accEmpRole').value.trim(), pay=accNum(document.getElementById('accEmpPay').value);
-  if(!name||!pay) return alert('Enter name + salary'); if(!DB.employees) DB.employees=[]; DB.employees.push({name, phone, role, salary:pay}); save(); accTab='payroll'; renderAccounts();
+  let staffNo=(document.getElementById('accEmpStaffNo')?.value||'').trim(), name=(document.getElementById('accEmpName')?.value||'').trim(), idNo=(document.getElementById('accEmpIdNo')?.value||'').trim(), phone=(document.getElementById('accEmpPhone')?.value||'').trim(), accountNo=(document.getElementById('accEmpAccount')?.value||'').trim(), role=(document.getElementById('accEmpRole')?.value||'').trim(), employment=document.getElementById('accEmpEmployment')?.value||'Permanent', payPeriod=document.getElementById('accEmpPayPeriod')?.value||'Monthly', pay=accNum(document.getElementById('accEmpPay')?.value), store=document.getElementById('accEmpStore')?.value||'';
+  if(!staffNo) return alert('Enter Staff Number *');
+  if(!name||!pay) return alert('Enter name + salary');
+  if(!idNo) return alert('Enter ID Number *');
+  if(!DB.employees) DB.employees=[];
+  if(accEditEmpId){
+    let e=(DB.employees||[]).find(x=>String(x.id)===String(accEditEmpId));
+    if(e){ e.staffNo=staffNo; e.name=name; e.full=name; e.idNo=idNo; e.phone=phone; e.accountNo=accountNo; e.role=role; e.employment=employment; e.payPeriod=payPeriod; e.salary=pay; e.pay=pay; e.store=store; }
+    accEditEmpId=null;
+  } else {
+    if((DB.employees||[]).some(x=>(x.staffNo||'')===staffNo)) return alert('Staff Number '+staffNo+' already exists');
+    DB.employees.push({id:Date.now().toString(), staffNo, name, full:name, idNo, phone, accountNo, role, employment, payPeriod, salary:pay, pay:pay, store});
+  }
+  save(); accTab='payroll'; renderAccounts();
 }
-function accDeleteEmployee(i){ if(!confirm('Delete employee?'))return; DB.employees.splice(i,1); save(); renderAccounts(); }
+function accEditEmployee(i){ let e=(DB.employees||[])[i]; if(!e) return; if(!e.id) e.id=Date.now().toString()+i; accEditEmpId=e.id; accTab='payroll'; renderAccounts(); }
+function accCancelEditEmp(){ accEditEmpId=null; accTab='payroll'; renderAccounts(); }
+function accDeleteEmployee(i){ if(!confirm('Delete employee? Payroll history stays.'))return; DB.employees.splice(i,1); save(); renderAccounts(); }
 function accSavePayroll(){
   let emp=document.getElementById('accPayEmp').value, type=document.getElementById('accPayType').value, amt=accNum(document.getElementById('accPayAmt').value), date=document.getElementById('accPayDate').value||accToday(), reason=document.getElementById('accPayReason').value.trim();
-  if(!emp||emp=='Select Employee') return alert('Select employee'); if(!amt) return alert('Enter amount'); if((type=='Advance'||type=='Penalty'||type=='Deduction') && !reason) return alert('Reason is REQUIRED for Advance / Penalty');
+  if(!emp||emp=='Select Employee') return alert('Select employee'); if(!amt) return alert('Enter amount'); if((type=='Advance'||type=='Penalty'||type=='Deduction'||type=='Reward') && !reason) return alert('Reason is REQUIRED for Advance / Penalty / Reward');
+  let e=(DB.employees||[]).find(x=>accEmpName(x)===emp);
+  if(e && type==='Advance' && accEmpPayPeriod(e)==='Daily') return alert('❌ Daily employees cannot take Advance.\n'+accEmpName(e)+' is paid Daily — pay per day worked only.');
   if(!DB.payroll) DB.payroll=[]; DB.payroll.unshift({id:Date.now().toString(), employee:emp, name:emp, type, amount:amt, date, reason}); save(); accTab='payroll'; renderAccounts();
 }
 function accDeletePayroll(id){ if(!confirm('Delete payroll record?'))return; DB.payroll=(DB.payroll||[]).filter(p=>String(p.id)!==String(id)); save(); renderAccounts(); }
+function accPrintEmployees(){
+  let rows=(DB.employees||[]);
+  let w=window.open('','_blank');
+  w.document.write(`<html><head><title>Employees List - ${(DB.biz?.name||'')}</title><style>body{font-family:Arial;padding:16px;font-size:12px}table{width:100%;border-collapse:collapse}th{background:#111;color:#fff;padding:6px;text-align:left}td{padding:6px;border-bottom:1px solid #ddd}@media print{button{display:none}}</style></head><body><h2 style="text-align:center">${(DB.biz?.name||'')}</h2><h3 style="text-align:center">👨‍💼 Employees List — All Employees</h3><p style="text-align:center">Date: ${accToday()} | Total: ${rows.length}</p><table><thead><tr><th>Staff No</th><th>Name</th><th>ID No</th><th>Phone</th><th>Account No</th><th>Permanent / Casual</th><th>Payable</th><th style="text-align:right">Expected Salary</th><th>Store</th></tr></thead><tbody>${rows.length?rows.map(e=>`<tr><td><b>${e.staffNo||'-'}</b></td><td>${accEmpName(e)}</td><td>${e.idNo||'-'}</td><td>${e.phone||'-'}</td><td>${e.accountNo||'-'}</td><td>${accEmpType(e)}</td><td>${accEmpPayPeriod(e)==='Annual'?'Annual (P.A)':accEmpPayPeriod(e)}</td><td style="text-align:right">${accMoney(accEmpSalary(e))}</td><td>${e.store||''}</td></tr>`).join(''):`<tr><td colspan="9">No employees</td></tr>`}</tbody></table><div style="margin-top:20px;display:flex;justify-content:space-between"><span>Prepared By: __________</span><span>Checked By: __________</span></div><div style="text-align:center"><button onclick="window.print()" style="padding:10px 20px;background:#000;color:#fff;border:none;border-radius:8px">🖨️ Print Now</button></div></body></html>`);
+  w.document.close();
+}
+function accPrintEmpPaymentReport(){
+  let empName=document.getElementById('accPayReportEmp')?.value||'All';
+  let from=document.getElementById('accPayrollFrom')?.value||'', to=document.getElementById('accPayrollTo')?.value||'';
+  let emps=(DB.employees||[]);
+  if(empName && empName!=='All' && empName!=='Select Employee'){
+    let e=emps.find(x=>accEmpName(x)===empName);
+    if(e) emps=[e];
+  }
+  let w=window.open('','_blank');
+  let body='';
+  emps.forEach(e=>{
+    let list=(DB.payroll||[]).filter(p=>{
+      if((p.employee||p.name||'')!==accEmpName(e)) return false;
+      return accInRange(p.date||p.month, from, to);
+    }).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    let tot={Salary:0,Advance:0,Penalty:0,Deduction:0,Reward:0};
+    list.forEach(p=>{ if(tot[p.type]!==undefined) tot[p.type]+=accNum(p.amount??p.amt); else tot[p.type]=accNum(p.amount??p.amt); });
+    let net=tot.Salary+tot.Reward-tot.Advance-tot.Penalty-tot.Deduction;
+    body+=`<h3 style="margin:16px 0 4px">${accEmpName(e)} — Staff: ${e.staffNo||'-'} | ID: ${e.idNo||'-'} | Phone: ${e.phone||'-'} | Account: ${e.accountNo||'-'}</h3><p style="margin:0">${accEmpType(e)} | ${accEmpPayPeriod(e)==='Annual'?'Annual (P.A)':accEmpPayPeriod(e)} | Expected: ${accMoney(accEmpSalary(e))}</p><p><b>Period: ${from||'...'} to ${to||'...'}</b> | Salary: ${accMoney(tot.Salary)} | Advance: ${accMoney(tot.Advance)} | Penalty/Deduction: ${accMoney(tot.Penalty+tot.Deduction)} | Reward: ${accMoney(tot.Reward)} | <b>Net Paid in Period: ${accMoney(net)}</b></p><table><thead><tr><th>Date</th><th>Type</th><th>Reason</th><th style="text-align:right">Amount</th></tr></thead><tbody>${list.length?list.map(p=>`<tr><td>${(p.date||'').slice(0,10)}</td><td>${p.type}</td><td>${p.reason||''}</td><td style="text-align:right">${accMoney(p.amount??p.amt)}</td></tr>`).join(''):`<tr><td colspan="4">No payments in this period</td></tr>`}</tbody></table>`;
+  });
+  w.document.write(`<html><head><title>Employee Payment Report - ${(DB.biz?.name||'')}</title><style>body{font-family:Arial;padding:16px;font-size:12px}table{width:100%;border-collapse:collapse;margin-bottom:12px}th{background:#111;color:#fff;padding:6px;text-align:left}td{padding:6px;border-bottom:1px solid #ddd}@media print{button{display:none}}</style></head><body><h2 style="text-align:center">${(DB.biz?.name||'')}</h2><h3 style="text-align:center">🧾 Employee Payment Report</h3><p style="text-align:center">Period: <b>${from||'...'} to ${to||'...'}</b> | Employee: <b>${empName}</b> | Date Printed: ${accToday()}</p>${body||'<p>No employees</p>'}<div style="margin-top:20px;display:flex;justify-content:space-between"><span>Prepared By: __________</span><span>Checked By: __________</span></div><div style="text-align:center"><button onclick="window.print()" style="padding:10px 20px;background:#000;color:#fff;border:none;border-radius:8px">🖨️ Print Now</button></div></body></html>`);
+  w.document.close();
+}
