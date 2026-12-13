@@ -13,6 +13,40 @@ function repHeader(title,from,to,store){
   return '<h3 style="text-align:center">'+DB.biz.name+' - '+title+'</h3><p style="text-align:center">'+DB.biz.footer+'<br>From: '+(from||'All')+' To: '+(to||'All')+' | Store: '+(store||'All Stores')+'<br>Date: '+new Date().toLocaleString()+'</p>';
 }
 function repPrintBtn(){ return '<button class="no-print" onclick="window.print()">🖨️ Print (A4)</button>'; }
+// ===== RETURNS - SHARED HELPER - DO NOT CHANGE OTHER FUNCTIONS =====
+// Returns are in DB.customerReturns. Date = return date (not original sale date).
+// Store: new returns have store. Old returns saved store:'' count for All Stores only.
+function repReturnsList(from,to,store){
+  let list=(DB.customerReturns||[]).filter(r=>{
+    let d=String(r.date||'').slice(0,10);
+    if(from && d<from) return false;
+    if(to && d>to) return false;
+    if(store && store!=='All Stores (Whole Business)'){
+      if(r.store && r.store!==store) return false;
+      if(!r.store) return false;
+    }
+    return true;
+  });
+  return list;
+}
+function repReturnsTotal(from,to,store){ return repReturnsList(from,to,store).reduce((a,r)=>a+(+r.amount||0),0); }
+function repFindSaleByReceipt(receipt){
+  if(!receipt) return null;
+  let norm=function(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); };
+  let q=norm(receipt);
+  let all=(DB.sales||[]).concat((typeof archGet==='function'? (function(){ try{ return archGet().sales||[]; }catch(e){ return []; } })() : []));
+  for(let s of all){ let cands=[s.no,s.receipt,s.receiptNo,s.ref,s.id]; for(let c of cands){ if(c && norm(c)===q) return s; } }
+  return null;
+}
+function repReturnsByPay(from,to,store){
+  let byPay={};
+  repReturnsList(from,to,store).forEach(r=>{
+    let sale=repFindSaleByReceipt(r.receipt);
+    let pay=(sale&&sale.pay)||'Cash';
+    byPay[pay]=(byPay[pay]||0)+(+r.amount||0);
+  });
+  return byPay;
+}
 
 // ===== 1. Z-REPORT - NO EXPENSES =====
 function printZReport(){
@@ -22,22 +56,32 @@ function printZReport(){
   let exT=sales.reduce((a,s)=>a+(+s.exTotal||0),0);
   let vatT=sales.reduce((a,s)=>a+(+s.vatTotal||0),0);
   let byPay={}; sales.forEach(s=>{ byPay[s.pay]=(byPay[s.pay]||0)+(+s.total||0); });
+  // NEW: Returns - subtracted from Gross to get Net, and from correct payment method
+  let retList=repReturnsList(from,to,store);
+  let retTotal=retList.reduce((a,r)=>a+(+r.amount||0),0);
+  let retByPay=repReturnsByPay(from,to,store);
+  let netTotal=total-retTotal;
+  let netByPay={}; Object.keys(byPay).forEach(k=>{ netByPay[k]=byPay[k]-(retByPay[k]||0); });
+  Object.keys(retByPay).forEach(k=>{ if(!(k in netByPay)) netByPay[k]=-(retByPay[k]||0); });
   let floats=(DB.floats||[]).filter(f=>{ let raw=(f.date||'').slice(0,10); let d=raw; let m=raw.match(/(\d+)\/(\d+)\/(\d+)/); if(m){ d=m[3]+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0'); } if(from&&d<from)return false; if(to&&d>to)return false; return repStoreOk(f.store,store); });
   let fIn=floats.filter(f=>f.type=='IN').reduce((a,f)=>a+(+f.amt||0),0);
   let fOut=floats.filter(f=>f.type=='OUT').reduce((a,f)=>a+(+f.amt||0),0);
-  let cashSales=byPay['Cash']||0;
+  let cashSales=netByPay['Cash']||0;
   let expectedCash=cashSales+fIn-fOut;
   let el=document.getElementById('zResult'); if(!el) return;
   el.innerHTML=repHeader('Z REPORT (incl Float) - No Expenses',from,to,store)
   +'<table><tr><th>Summary</th><th style="text-align:right">Amount</th></tr>'
   +'<tr><td>No. of Sales / Receipts</td><td style="text-align:right"><b>'+sales.length+'</b></td></tr>'
-  +'<tr><td>Total Sales (Incl VAT)</td><td style="text-align:right"><b>'+repMoney(total)+'</b></td></tr>'
-  +'<tr><td>Ex-VAT Total</td><td style="text-align:right">'+repMoney(exT)+'</td></tr>'
-  +'<tr><td>VAT Total</td><td style="text-align:right">'+repMoney(vatT)+'</td></tr>'
-  +Object.keys(byPay).map(k=>'<tr><td>By Payment: '+k+'</td><td style="text-align:right">'+repMoney(byPay[k])+'</td></tr>').join('')
+  +'<tr><td>No. of Returns</td><td style="text-align:right"><b>'+retList.length+'</b></td></tr>'
+  +'<tr><td>Total Sales (Incl VAT) - Gross</td><td style="text-align:right"><b>'+repMoney(total)+'</b></td></tr>'
+  +'<tr><td>Less: Sales Returns</td><td style="text-align:right;color:#b91c1c"><b>-'+repMoney(retTotal)+'</b></td></tr>'
+  +'<tr style="background:#fef08a"><td><b>Net Sales (Incl VAT) - After Returns</b></td><td style="text-align:right"><b>'+repMoney(netTotal)+'</b></td></tr>'
+  +'<tr><td>Ex-VAT Total (Gross)</td><td style="text-align:right">'+repMoney(exT)+'</td></tr>'
+  +'<tr><td>VAT Total (Gross)</td><td style="text-align:right">'+repMoney(vatT)+'</td></tr>'
+  +Object.keys(netByPay).map(k=>'<tr><td>By Payment: '+k+' (Net after Returns)</td><td style="text-align:right">'+repMoney(netByPay[k])+'</td></tr>').join('')
   +'<tr><td>Float IN</td><td style="text-align:right">'+repMoney(fIn)+'</td></tr>'
   +'<tr><td>Float OUT</td><td style="text-align:right">-'+repMoney(fOut)+'</td></tr>'
-  +'<tr><td><b>Expected Cash in Drawer (Cash Sales + Float IN - Float OUT)</b></td><td style="text-align:right"><b>'+repMoney(expectedCash)+'</b></td></tr>'
+  +'<tr><td><b>Expected Cash in Drawer (Net Cash Sales + Float IN - Float OUT)</b></td><td style="text-align:right"><b>'+repMoney(expectedCash)+'</b></td></tr>'
   +'</table>'+repPrintBtn();
 }
 
@@ -71,6 +115,29 @@ function filterSalesReport(){
       gi.qty+=(+it.qty||0); gi.net+=sp.ex; gi.tax+=sp.vat; gi.gross+=gross; gi.margin+=(gross-cost);
     });
   });
+  // NEW: Subtract Returns - same grouping, using item's current cat/dept and original sale store for Location grouping
+  repReturnsList(from,to,store).forEach(r=>{
+    let origSale=repFindSaleByReceipt(r.receipt);
+    let rStore=r.store||(origSale?origSale.store:'');
+    (r.lines||[]).forEach(l=>{
+      let cur=DB.items.find(x=>x.name==l.name)||{};
+      let c=cur.cat||'-', d=cur.dept||'-';
+      if(cat&&cat!='All Categories'&&c!=cat) return;
+      if(dept&&dept!='All Departments'&&d!=dept) return;
+      if(item&&item!='All Items'&&l.name!=item) return;
+      let key = by=='Category'?c : by=='Item'?l.name : by=='Location'?rStore : by=='Department'?d : c;
+      if(!groups[key]) groups[key]={qty:0,net:0,tax:0,gross:0,margin:0,items:{}};
+      let gross=(+l.price||0)*(+l.qty||0);
+      let sp=splitInclusivePrice(gross, cur.taxId||'vat16');
+      let cost=(+cur.buy||0)*(+l.qty||0);
+      groups[key].qty-=(+l.qty||0);
+      groups[key].net-=sp.ex; groups[key].tax-=sp.vat; groups[key].gross-=gross;
+      groups[key].margin-=(gross-cost);
+      if(!groups[key].items[l.name]) groups[key].items[l.name]={qty:0,net:0,tax:0,gross:0,margin:0};
+      let gi=groups[key].items[l.name];
+      gi.qty-=(+l.qty||0); gi.net-=sp.ex; gi.tax-=sp.vat; gi.gross-=gross; gi.margin-=(gross-cost);
+    });
+  });
   let fmt=n=> (n||0).toFixed(2);
   let tot={qty:0,net:0,tax:0,gross:0,margin:0};
   let rows='';
@@ -85,10 +152,10 @@ function filterSalesReport(){
     }
   });
   let el=document.getElementById('salesReportResult'); if(!el) return;
-  el.innerHTML=repHeader('Sales by '+by,from,to,store)
+  el.innerHTML=repHeader('Sales by '+by+' (Net after Returns)',from,to,store)
   +'<table><tr><th>'+by+'</th><th style="text-align:right">Quantity</th><th style="text-align:right">Net Sales</th><th style="text-align:right">Total Tax</th><th style="text-align:right">Gross Amount</th>'+(showMargins?'<th style="text-align:right">Margin</th>':'')+'</tr>'
   +(rows||'<tr><td colspan="6">No sales in this range / filter.</td></tr>')
-  +'<tr><td><b>Grand Total:</b></td><td style="text-align:right"><b>'+tot.qty+'</b></td><td style="text-align:right"><b>'+fmt(tot.net)+'</b></td><td style="text-align:right"><b>'+fmt(tot.tax)+'</b></td><td style="text-align:right"><b>'+fmt(tot.gross)+'</b></td>'+(showMargins?'<td style="text-align:right"><b>'+fmt(tot.margin)+'</b></td>':'')+'</tr></table>'+repPrintBtn();
+  +'<tr><td><b>Grand Total (Net):</b></td><td style="text-align:right"><b>'+tot.qty+'</b></td><td style="text-align:right"><b>'+fmt(tot.net)+'</b></td><td style="text-align:right"><b>'+fmt(tot.tax)+'</b></td><td style="text-align:right"><b>'+fmt(tot.gross)+'</b></td>'+(showMargins?'<td style="text-align:right"><b>'+fmt(tot.margin)+'</b></td>':'')+'</tr></table>'+repPrintBtn();
 }
 
 // ===== 3. SALES BY SALES REP =====
@@ -97,12 +164,20 @@ function filterBySalesRep(){
   let sales=(DB.sales||[]).filter(s=>repInRange(s,from,to));
   if(rep&&rep!='All Sales Reps') sales=sales.filter(s=> (s.salesRep||'')==rep || (s.salesRep||'').includes(rep));
   let groups={};
-  sales.forEach(s=>{ let k=s.salesRep||'None'; if(!groups[k]) groups[k]={n:0,total:0}; groups[k].n++; groups[k].total+=(+s.total||0); });
-  let rows=Object.keys(groups).sort().map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+groups[k].n+'</td><td style="text-align:right">'+repMoney(groups[k].total)+'</td></tr>').join('');
+  sales.forEach(s=>{ let k=s.salesRep||'None'; if(!groups[k]) groups[k]={n:0,gross:0,ret:0,net:0}; groups[k].n++; groups[k].gross+=(+s.total||0); groups[k].net+=(+s.total||0); });
+  // NEW: Subtract Returns from the Rep of the original sale
+  repReturnsList(from,to,'All Stores (Whole Business)').forEach(r=>{
+    let sale=repFindSaleByReceipt(r.receipt);
+    let k=(sale&&sale.salesRep)||'None';
+    if(rep&&rep!='All Sales Reps' && k!==rep && !String(k).includes(rep)) return;
+    if(!groups[k]) groups[k]={n:0,gross:0,ret:0,net:0};
+    groups[k].ret+=(+r.amount||0); groups[k].net-=(+r.amount||0);
+  });
+  let rows=Object.keys(groups).sort().map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+groups[k].n+'</td><td style="text-align:right">'+repMoney(groups[k].gross)+'</td><td style="text-align:right;color:#b91c1c">-'+repMoney(groups[k].ret)+'</td><td style="text-align:right"><b>'+repMoney(groups[k].net)+'</b></td></tr>').join('');
   let el=document.getElementById('salesRepResult'); if(!el) return;
-  el.innerHTML=repHeader('SALES BY SALES REP',from,to,'All Stores')
-  +'<table><tr><th>Sales Rep</th><th style="text-align:right">No. of Sales</th><th style="text-align:right">Total Sales</th></tr>'
-  +(rows||'<tr><td colspan="3">No sales in this range.</td></tr>')+'</table>'+repPrintBtn();
+  el.innerHTML=repHeader('SALES BY SALES REP (Net after Returns)',from,to,'All Stores')
+  +'<table><tr><th>Sales Rep</th><th style="text-align:right">No. of Sales</th><th style="text-align:right">Gross Sales</th><th style="text-align:right">Returns</th><th style="text-align:right">Net Sales</th></tr>'
+  +(rows||'<tr><td colspan="5">No sales in this range.</td></tr>')+'</table>'+repPrintBtn();
 }
 
 // ===== 4. ADVANCED REPORTS =====
@@ -110,16 +185,23 @@ function renderAdvancedReports(){
   let from=repVal('advFrom'), to=repVal('advTo');
   let sales=(DB.sales||[]).filter(s=>repInRange(s,from,to));
   let total=sales.reduce((a,s)=>a+(+s.total||0),0);
+  let retTotal=repReturnsTotal(from,to,'All Stores (Whole Business)');
+  let netTotal=total-retTotal;
   let byPay={}; sales.forEach(s=>{ byPay[s.pay]=(byPay[s.pay]||0)+(+s.total||0); });
+  let retByPay=repReturnsByPay(from,to,'All Stores (Whole Business)');
+  let netByPay={}; Object.keys(byPay).forEach(k=>{ netByPay[k]=byPay[k]-(retByPay[k]||0); });
+  Object.keys(retByPay).forEach(k=>{ if(!(k in netByPay)) netByPay[k]=-(retByPay[k]||0); });
   let byStore={}; sales.forEach(s=>{ byStore[s.store]=(byStore[s.store]||0)+(+s.total||0); });
   let byItem={}; sales.forEach(s=>{(s.items||[]).forEach(it=>{ if(!byItem[it.name]) byItem[it.name]={qty:0,total:0}; byItem[it.name].qty+=(+it.qty||0); byItem[it.name].total+=(+it.sell||0)*(+it.qty||0); }); });
+  // NEW: Subtract returned qty from Top Items
+  repReturnsList(from,to,'All Stores (Whole Business)').forEach(r=>{(r.lines||[]).forEach(l=>{ if(!byItem[l.name]) byItem[l.name]={qty:0,total:0}; byItem[l.name].qty-=(+l.qty||0); byItem[l.name].total-=(+l.price||0)*(+l.qty||0); }); });
   let top=Object.keys(byItem).sort((a,b)=>byItem[b].total-byItem[a].total).slice(0,20);
   let el=document.getElementById('advancedReports'); if(!el) return;
-  el.innerHTML=repHeader('ADVANCED REPORTS',from,to,'All Stores')
-  +'<p><b>Total Sales:</b> '+repMoney(total)+' | <b>Receipts:</b> '+sales.length+'</p>'
-  +'<h4>By Payment</h4><table>'+Object.keys(byPay).map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+repMoney(byPay[k])+'</td></tr>').join('')+'</table>'
-  +'<h4>By Store</h4><table>'+Object.keys(byStore).map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+repMoney(byStore[k])+'</td></tr>').join('')+'</table>'
-  +'<h4>Top 20 Items</h4><table><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Total</th></tr>'+top.map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+byItem[k].qty+'</td><td style="text-align:right">'+repMoney(byItem[k].total)+'</td></tr>').join('')+'</table>'+repPrintBtn();
+  el.innerHTML=repHeader('ADVANCED REPORTS (Net after Returns)',from,to,'All Stores')
+  +'<p><b>Gross Sales:</b> '+repMoney(total)+' | <b>Less Returns:</b> <span style="color:#b91c1c">-'+repMoney(retTotal)+'</span> | <b>Net Sales:</b> '+repMoney(netTotal)+' | <b>Receipts:</b> '+sales.length+'</p>'
+  +'<h4>By Payment (Net)</h4><table>'+Object.keys(netByPay).map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+repMoney(netByPay[k])+'</td></tr>').join('')+'</table>'
+  +'<h4>By Store (Gross - Returns are in Net total, store split is Gross)</h4><table>'+Object.keys(byStore).map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+repMoney(byStore[k])+'</td></tr>').join('')+'</table>'
+  +'<h4>Top 20 Items (Net after Returns)</h4><table><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Total</th></tr>'+top.map(k=>'<tr><td>'+k+'</td><td style="text-align:right">'+byItem[k].qty+'</td><td style="text-align:right">'+repMoney(byItem[k].total)+'</td></tr>').join('')+'</table>'+repPrintBtn();
 }
 
 // ===== 5. ITEMS TO BE RE-ORDERED =====

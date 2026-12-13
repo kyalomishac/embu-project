@@ -140,6 +140,28 @@ function custSaveQuote(){
   let w=window.open('','_blank'); w.document.write(`<html><head><title>Quotation ${ref}</title><style>body{font-family:Arial;padding:16px;font-size:13px}table{width:100%;border-collapse:collapse}th{background:#111;color:#fff;padding:6px;text-align:left}td{padding:6px;border-bottom:1px dashed #ccc}@media print{button{display:none}}</style></head><body><h2 style="text-align:center">${DB.biz?.name||''}</h2><h3 style="text-align:center">🧾 QUOTATION - ${ref}</h3><p>Customer: <b>${name}</b> | Date: ${date}</p><table><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Price</th><th style="text-align:right">Total</th></tr></thead><tbody>${lines.map(l=>`<tr><td>${l.name}</td><td style="text-align:right">${l.qty}</td><td style="text-align:right">${l.price.toLocaleString()}</td><td style="text-align:right">${l.total.toLocaleString()}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="3" style="text-align:right"><b>TOTAL</b></td><td style="text-align:right"><b>${tot.toLocaleString()}</b></td></tr></tfoot></table><p>${document.getElementById('custQuoteDesc')?.value||''}</p><div style="text-align:center"><button onclick="window.print()" style="padding:10px 20px;background:#000;color:#fff;border:none;border-radius:8px">🖨️ Print Now</button></div></body></html>`); w.document.close();
 }
 // 5. SALES RETURNS - Receipt Filter - Search inputs now live inside this box in index.html
+// ===== RETURNS: NO OVER-RETURN + STOCK BACK + REPORTS-READY =====
+function custNormReceipt(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+function custNormName(v){ return String(v||'').trim().toLowerCase(); }
+function custAlreadyReturnedQty(receipt, itemName){
+  let rNorm=custNormReceipt(receipt); let nNorm=custNormName(itemName); let total=0;
+  (custGetReturns()||[]).forEach(r=>{
+    if(custNormReceipt(r.receipt)!==rNorm) return;
+    (r.lines||[]).forEach(l=>{ if(custNormName(l.name)===nNorm) total+=(+l.qty||0); });
+  });
+  return total;
+}
+// Helper for reports.js: returns total for date/store range. reports.js will call this.
+function custReturnsTotal(from, to, store){
+  let total=0;
+  (custGetReturns()||[]).forEach(r=>{
+    let d=String(r.date||'').slice(0,10);
+    if(from && d<from) return; if(to && d>to) return;
+    if(store && store!=='All Stores (Whole Business)' && r.store && r.store!==store) return;
+    total+=(+r.amount||0);
+  });
+  return total;
+}
 function custReturnFilter(){
   let rec=(document.getElementById('custReturnReceipt')?.value||'').trim(); if(!rec) return alert('Enter Receipt Number first');
   // FIXED: POS saves sale as sale.no = R123456 - old code checked receipt/receiptNo/ref/id only, so it NEVER found it.
@@ -177,10 +199,19 @@ function custReturnFilter(){
     el.innerHTML=`<p style="color:#b91c1c">No sale found with receipt <b>${rec}</b>.</p><p style="font-size:12px">POS receipts look like <b>R123456</b> - copy it exactly from the receipt. Try typing only the numbers, e.g. <b>123456</b>.</p>`+(last5.length?`<p style="font-size:12px">Last receipts in system: <b>${last5.join(', ')}</b> - try one of these to test.</p>`:`<p style="font-size:12px">No sales in DB.sales yet - make a sale first in POS.</p>`);
     window._custReturnSale=null; window._custReturnItems=[]; return;
   }
-  let sale=found[0]; window._custReturnSale=sale; let items=sale.items||sale.lines||sale.cart||[];
+  let sale=found[0]; window._custReturnSale=sale; window._custReturnFromArchive=fromArchive; window._custReturnSaleStore=sale.store||sale.location||sale.storeName||''; let items=sale.items||sale.lines||sale.cart||[];
   if(!items.length){ el.innerHTML='<p>No items in this receipt.</p>'; return; }
-  window._custReturnItems=items.map((it,i)=>({idx:i,name:it.name||it.item||('Item '+(i+1)),qty:it.qty||it.quantity||1,price:it.sell||it.price||it.selling||0,selected:false}));
-  let foundNo=sale.no||sale.receipt||sale.receiptNo||sale.ref||sale.id||rec;
+  // NEW: compute already returned + remaining per item - same receipt + same item name
+  let saleNo=sale.no||sale.receipt||sale.receiptNo||sale.ref||sale.id||rec;
+  window._custReturnSaleNo=saleNo;
+  window._custReturnItems=items.map((it,i)=>{
+    let nm=it.name||it.item||('Item '+(i+1));
+    let soldQty=+(it.qty||it.quantity||1);
+    let already=custAlreadyReturnedQty(saleNo, nm);
+    let remaining=Math.max(0, soldQty-already);
+    return {idx:i,name:nm,qty:soldQty,price:+(it.sell||it.price||it.selling||0),selected:false,already:already,remaining:remaining};
+  });
+  let foundNo=saleNo;
   let foundCust=sale.customer||'';
   let foundTotal=sale.total||'';
   let foundDate=sale.date||sale.saleDate||'';
@@ -189,17 +220,41 @@ function custReturnFilter(){
   banner.innerHTML=`<div style="background:#dcfce7;border:2px solid #059669;border-radius:8px;padding:8px;margin-bottom:8px">✅ Found Receipt: <b>${foundNo}</b>${fromArchive?' <b>(From Archive - older than 90 days)</b>':''}${foundCust?` | Customer on receipt: <b>${foundCust}</b>`:''}${foundDate?` | Date: ${foundDate}`:''}${foundTotal!==''?` | Total: <b>${foundTotal}</b>`:''}</div>`;
   el.prepend(banner);
 }
-function custReturnRenderItems(){ let el=document.getElementById('custReturnItems'); let items=window._custReturnItems||[]; el.innerHTML=`<p style="font-weight:700">Receipt: <b>${document.getElementById('custReturnReceipt').value}</b> - Click / Double-click an item to select it:</p>`+items.map((it,i)=>`<div onclick="window._custReturnItems[${i}].selected=!window._custReturnItems[${i}].selected;custReturnRenderItems()" ondblclick="window._custReturnItems[${i}].selected=true;custReturnRenderItems()" style="padding:8px;border:2px solid ${it.selected?'#ef4444':'#ddd'};border-radius:8px;margin:4px 0;cursor:pointer;background:${it.selected?'#fef2f2':'#fff'}"><b>${it.selected?'✅ ':''}${it.name}</b> - Sold Qty: ${it.qty} - Price: ${it.price.toLocaleString()} - <small>Click to select</small></div>`).join(''); }
-function custReturnSelectAll(){ (window._custReturnItems||[]).forEach(it=>it.selected=true); custReturnRenderItems(); }
+function custReturnRenderItems(){ let el=document.getElementById('custReturnItems'); let items=window._custReturnItems||[]; el.innerHTML=`<p style="font-weight:700">Receipt: <b>${document.getElementById('custReturnReceipt').value}</b> - Click an item to select it. You can only return what is left.</p>`+items.map((it,i)=>{
+    if(it.remaining<=0) return `<div style="padding:8px;border:2px solid #ddd;border-radius:8px;margin:4px 0;background:#f3f4f6;color:#888"><b>${it.name}</b> - Sold Qty: ${it.qty} - Already Returned: ${it.already} - <b>Can Return: 0 - FULLY RETURNED ✅</b></div>`;
+    return `<div onclick="window._custReturnItems[${i}].selected=!window._custReturnItems[${i}].selected;custReturnRenderItems()" ondblclick="window._custReturnItems[${i}].selected=true;custReturnRenderItems()" style="padding:8px;border:2px solid ${it.selected?'#ef4444':'#ddd'};border-radius:8px;margin:4px 0;cursor:pointer;background:${it.selected?'#fef2f2':'#fff'}"><b>${it.selected?'✅ ':''}${it.name}</b> - Sold Qty: ${it.qty} - Already Returned: ${it.already} - <b>Can Return: ${it.remaining}</b> - Price: ${it.price.toLocaleString()} - <small>Click to select</small></div>`;
+  }).join(''); }
+function custReturnSelectAll(){ (window._custReturnItems||[]).forEach(it=>{ if(it.remaining>0) it.selected=true; }); custReturnRenderItems(); }
 function custSaveReturn(){
   let name=custSelName(); if(!name) return alert('Choose Customer');
   let sel=(window._custReturnItems||[]).filter(it=>it.selected); if(!sel.length) return alert('Select at least 1 item to return');
   let qty=+document.getElementById('custReturnQty')?.value||0; if(!qty) return alert('Enter Qty to return');
-  let rec=document.getElementById('custReturnReceipt')?.value||''; let reason=document.getElementById('custReturnReason')?.value||'Return';
+  // NEW: Block over-return - same Qty box applies to EACH selected item, so check each one
+  for(let it of sel){
+    if(qty>it.remaining) return alert('❌ Cannot return '+qty+' x '+it.name+'\nSold: '+it.qty+' | Already Returned: '+it.already+' | Can Return: '+it.remaining+'\nEnter Qty of '+it.remaining+' or less.');
+  }
+  let rec=window._custReturnSaleNo||document.getElementById('custReturnReceipt')?.value||''; let reason=document.getElementById('custReturnReason')?.value||'Return';
+  let saleStore=window._custReturnSaleStore||(window._custReturnSale? (window._custReturnSale.store||window._custReturnSale.location||''): '')||(typeof currentLocation!=='undefined'?currentLocation:'')||((DB.stores||[])[0]||'');
   let total=0; let lines=sel.map(it=>{ let t=qty*it.price; total+=t; return {name:it.name,qty,price:it.price,total:t}; });
-  custGetReturns().push({id:Date.now(),customer:name,date:custToday(),receipt:rec,reason,lines,amount:total,status:'Saved'});
-  custGetLedger().push({id:Date.now()+1,customer:name,date:custToday(),type:'Return',ref:'RET-'+rec,chq:'RET-'+rec,track:rec,desc:'Sales Return - Receipt '+rec+' - '+reason,store:'',method:'',amount:total,debit:0,credit:total,by:''});
-  if(typeof save==='function') save(); document.getElementById('custReturnBox').style.display='none'; custRender(); alert('✅ Return Saved: '+total.toLocaleString()+' for '+name+'\nReceipt: '+rec);
+  let returnDate=custToday();
+  custGetReturns().push({id:Date.now(),customer:name,date:returnDate,receipt:rec,reason,lines,amount:total,status:'Saved',store:saleStore,fromArchive:!!window._custReturnFromArchive});
+  custGetLedger().push({id:Date.now()+1,customer:name,date:returnDate,type:'Return',ref:'RET-'+rec,chq:'RET-'+rec,track:rec,desc:'Sales Return - Receipt '+rec+' - '+reason,store:saleStore,method:'',amount:total,debit:0,credit:total,by:''});
+  // NEW: Put stock back to SAME store as original receipt
+  if(!DB.movements) DB.movements=[];
+  lines.forEach(l=>{
+    let item=(DB.items||[]).find(x=>custNormName(x.name)===custNormName(l.name));
+    if(!item) return;
+    if(item.stock && typeof item.stock==='object'){
+      item.stock[saleStore]= (+item.stock[saleStore]||0) + (+l.qty||0);
+    } else if(typeof item.stock==='number'){
+      item.stock=item.stock + (+l.qty||0);
+    } else {
+      if(!item.stock) item.stock={}; item.stock[saleStore]= (+item.stock[saleStore]||0) + (+l.qty||0);
+    }
+    DB.movements.unshift({date:new Date().toLocaleString(),item:l.name,type:'Return',qty:+l.qty,store:saleStore,user:(typeof me!=='undefined'&&me)?me.u:'system',cat:item.cat||'',dept:item.dept||''});
+  });
+  if(typeof audit==='function') audit('SALES RETURN', 'Receipt '+rec+' - '+lines.map(l=>l.qty+'x '+l.name).join(', ')+' - Total '+total+' - Stock restored to '+saleStore);
+  if(typeof save==='function') save(); document.getElementById('custReturnBox').style.display='none'; custRender(); alert('✅ Return Saved: '+total.toLocaleString()+' for '+name+'\nReceipt: '+rec+'\nStock restored to: '+saleStore);
 }
 // 6. LOYALTY
 function custSaveLoyalty(){
