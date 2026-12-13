@@ -13,7 +13,6 @@ function cashLocalDateStr(d){
 function cashGetDateStr(s){
   let d = s.saleDate || s.date || s.createdAt || s.timestamp || '';
   if(!d) return '';
-  // If already YYYY-MM-DD, keep it
   if(/^\d{4}-\d{2}-\d{2}/.test(String(d))) return String(d).slice(0,10);
   return cashLocalDateStr(d);
 }
@@ -78,7 +77,6 @@ function renderCashiersCentre(){
   let cashEl=document.getElementById('cashSearch');
   if(cashEl && cashEl.tagName==='SELECT'){
     let users = (DB.users||[]).map(u=>u.u);
-    // Also include any cashier found in sales, even if user deleted
     (DB.sales||[]).forEach(s=>{ let c=cashGetCashier(s); if(c && !users.includes(c)) users.push(c); });
     let want = ['All'].concat(users).join('|');
     let have = Array.from(cashEl.options).map(o=>o.value).join('|');
@@ -102,7 +100,6 @@ function renderCashiersCentre(){
     if(loc && loc!=='All' && cashGetStore(s) && cashGetStore(s)!==loc) return false;
     return true;
   });
-  // NEW: Returns in same left date range + same location - return date is used, not sale date
   let returnsInRange = returnsList.filter(r=>{
     let d = String(r.date||'').slice(0,10);
     if(from && d < from) return false;
@@ -118,13 +115,11 @@ function renderCashiersCentre(){
     let c = cashGetCashier(s);
     byCashier[c] = (byCashier[c]||0) + cashGetTotal(s);
   });
-  // NEW: Subtract returns from the cashier who made the original sale
   returnsInRange.forEach(r=>{
     let c = cashGetReturnCashier(r);
     byCashier[c] = (byCashier[c]||0) - (+r.amount||0);
   });
   let names = Object.keys(byCashier).sort();
-  // If dropdown selected a cashier with 0 sales, still show him
   if(cashSelectedCashier!=='All' && !names.includes(cashSelectedCashier)) names.push(cashSelectedCashier);
   let total = names.reduce((a,n)=> a+(byCashier[n]||0), 0);
 
@@ -162,24 +157,53 @@ function renderCashiersCentre(){
   returnsInRange.filter(r=> cashSelectedCashier==='All' || cashGetReturnCashier(r)===cashSelectedCashier).forEach(r=>{ combined.push({kind:'return', ret:r, date:String(r.date||'').slice(0,10), no:'RET-'+(r.receipt||''), amount:-(+r.amount||0)}); });
   combined.sort((a,b)=> a.date.localeCompare(b.date) || String(a.no).localeCompare(String(b.no)));
 
+  // Balance is still calculated OLDEST -> NEWEST, then we only reverse the DISPLAY
   let run = bf;
+  combined.forEach(row=>{ run += row.amount; row._run = run; });
+  let finalRun = run;
+  let netTotal = combined.reduce((a,row)=>a+row.amount,0);
+
+  // Group: Return sits just below its original receipt
+  let normRec = function(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); };
+  let salesRows = combined.filter(r=>r.kind==='sale');
+  let returnRows = combined.filter(r=>r.kind==='return');
+  // Newest receipt first
+  salesRows.sort((a,b)=> b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no)));
+  // For same receipt, newest return first
+  returnRows.sort((a,b)=> b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no)));
+  let usedReturnIdx = new Set();
+  let displayRows = [];
+  salesRows.forEach(saleRow=>{
+    displayRows.push(saleRow);
+    let saleNorm = normRec(saleRow.no);
+    returnRows.forEach((retRow, ri)=>{
+      if(usedReturnIdx.has(ri)) return;
+      if(normRec(retRow.ret.receipt)===saleNorm){
+        displayRows.push(retRow);
+        usedReturnIdx.add(ri);
+      }
+    });
+  });
+  // Returns whose original receipt is not in this date range / filter -> at bottom, newest first
+  returnRows.forEach((retRow, ri)=>{
+    if(!usedReturnIdx.has(ri)) displayRows.push(retRow);
+  });
+
   let cur = (DB.biz && DB.biz.currency) || 'KES';
   let ledger = '<div style="overflow:auto"><table><tr><th>☐</th><th>Refno</th><th>Date</th><th>Type</th><th>Name</th><th>Description</th><th style="text-align:right">Amount</th><th style="text-align:right">Balance</th></tr>';
   ledger += '<tr style="font-weight:900;background:#eee"><td></td><td></td><td></td><td></td><td></td><td>Balance B/F ('+cur+')</td><td></td><td style="text-align:right">'+bf.toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
-  combined.forEach((row,idx)=>{
-    run += row.amount;
+  displayRows.forEach((row,idx)=>{
     if(row.kind==='sale'){
       let s=row.sale;
       let no = cashGetNo(s);
-      ledger += '<tr ondblclick="cashierShowReceipt('+ (DB.sales.indexOf(s)) +')" onclick="this.classList.toggle(\'selected\')"><td><input type="checkbox" class="cash-check" data-idx="'+DB.sales.indexOf(s)+'" onclick="event.stopPropagation()"></td><td>'+no+'</td><td>'+cashGetDateStr(s)+'</td><td>'+cashGetPay(s)+'</td><td>'+cashGetCashier(s)+'</td><td>'+cashGetDesc(s)+'</td><td style="text-align:right">'+cashGetTotal(s).toLocaleString('en-US',{minimumFractionDigits:2})+'</td><td style="text-align:right">'+run.toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
+      ledger += '<tr ondblclick="cashierShowReceipt('+ (DB.sales.indexOf(s)) +')" onclick="this.classList.toggle(\'selected\')"><td><input type="checkbox" class="cash-check" data-idx="'+DB.sales.indexOf(s)+'" onclick="event.stopPropagation()"></td><td>'+no+'</td><td>'+cashGetDateStr(s)+'</td><td>'+cashGetPay(s)+'</td><td>'+cashGetCashier(s)+'</td><td>'+cashGetDesc(s)+'</td><td style="text-align:right">'+cashGetTotal(s).toLocaleString('en-US',{minimumFractionDigits:2})+'</td><td style="text-align:right">'+(row._run||0).toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
     } else {
       let r=row.ret;
       let retIdx=(DB.customerReturns||[]).indexOf(r);
-      ledger += '<tr ondblclick="cashierShowReturn('+retIdx+')" onclick="this.classList.toggle(\'selected\')" style="background:#fef2f2"><td></td><td>RET-'+(r.receipt||'')+'</td><td>'+String(r.date||'').slice(0,10)+'</td><td style="color:#b91c1c;font-weight:900">Return</td><td>'+cashGetReturnCashier(r)+'</td><td>'+cashGetReturnDesc(r)+'</td><td style="text-align:right;color:#b91c1c">-'+(+r.amount||0).toLocaleString('en-US',{minimumFractionDigits:2})+'</td><td style="text-align:right">'+run.toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
+      ledger += '<tr ondblclick="cashierShowReturn('+retIdx+')" onclick="this.classList.toggle(\'selected\')" style="background:#fef2f2"><td></td><td>RET-'+(r.receipt||'')+'</td><td>'+String(r.date||'').slice(0,10)+'</td><td style="color:#b91c1c;font-weight:900">Return</td><td>'+cashGetReturnCashier(r)+'</td><td>'+cashGetReturnDesc(r)+'</td><td style="text-align:right;color:#b91c1c">-'+(+r.amount||0).toLocaleString('en-US',{minimumFractionDigits:2})+'</td><td style="text-align:right">'+(row._run||0).toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
     }
   });
-  let netTotal = combined.reduce((a,row)=>a+row.amount,0);
-  ledger += '<tr style="font-weight:900;background:#facc15"><td></td><td></td><td></td><td></td><td></td><td>Total (Sales - Returns)</td><td style="text-align:right">'+netTotal.toLocaleString('en-US',{minimumFractionDigits:2})+'</td><td style="text-align:right">'+run.toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
+  ledger += '<tr style="font-weight:900;background:#facc15"><td></td><td></td><td></td><td></td><td></td><td>Total (Sales - Returns)</td><td style="text-align:right">'+netTotal.toLocaleString('en-US',{minimumFractionDigits:2})+'</td><td style="text-align:right">'+finalRun.toLocaleString('en-US',{minimumFractionDigits:2})+'</td></tr>';
   ledger += '</table></div><p style="font-size:12px;color:#666">Double-click a row to show its receipt copy at the top.</p>';
   document.getElementById('cashierLedger').innerHTML = ledger;
 }

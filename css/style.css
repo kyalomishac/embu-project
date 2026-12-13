@@ -44,86 +44,33 @@ table{width:100%;border-collapse:collapse;font-size:14px}th{background:#7c3aed;c
 #floatReceipt button{font-family:"Times New Roman",Times,serif;font-size:16px}
 .print-area{background:#fff;color:#000;padding:10px}
 .user-table input,.user-table select{width:100%;padding:6px;margin:0;font-size:13px}
-
-/* ===== ADDED ONLY: Admin - Role Permissions + Users List Layout (SAFE) ===== */
-/* STEP 1 - Role box: Role dropdown on top, permissions as a clean grid below */
-#permChecks{
-  display:grid !important;
-  grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
-  gap:8px;
-  margin:12px 0;
-}
-#permChecks label{
-  display:flex;
-  align-items:center;
-  gap:8px;
-  background:#fff;
-  border:1px solid #e5e7eb;
-  border-radius:10px;
-  padding:9px 10px;
-  font-size:13px;
-  font-weight:600;
-  cursor:pointer;
-}
-#permChecks label input{
-  width:16px;
-  height:16px;
-  margin:0;
-  flex-shrink:0;
-}
-/* STEP 3 - Users list: scrolls sideways if needed, NOTHING is hidden */
-#userList{
-  overflow-x:auto;
-  -webkit-overflow-scrolling:touch;
-}
-#userList table{
-  width:100%;
-}
-#userList th{
-  white-space:nowrap;
-}
-#userList td{
-  vertical-align:top;
-  white-space:nowrap;
-}
-#userList td label{
-  display:inline-flex;
-  align-items:center;
-  gap:6px;
-  white-space:nowrap;
-  font-size:12px;
-  margin-right:8px;
-}
-#userList td label input[type="checkbox"]{
-  width:15px;
-  height:15px;
-  margin:0;
-}
-/* Reset / Delete: always in their own space, side by side, never floating */
-#userList td button{
-  display:inline-block;
-  margin:2px 4px 2px 0;
-  padding:8px 12px;
-  font-size:12px;
-  white-space:nowrap;
-}
-/* On small screens: let the table scroll, keep the card padding */
-@media(max-width:700px){
-  #permChecks{grid-template-columns:1fr 1fr}
-  .card{margin:8px;padding:14px}
-}
-
-@media print{
-  body{background:#fff !important}
-  header,.nav,.no-print,button{display:none !important}
-  .card{box-shadow:none !important;border:none !important;margin:0 !important;padding:0 !important}
-  body *{visibility:hidden}
-  .print-area,.print-area *{visibility:visible}
-  .print-area{position:absolute;left:0;top:0;width:210mm;padding:12mm;font-size:12pt;color:#000;background:#fff}
-  .print-area table{width:100%;border-collapse:collapse}
-  .print-area th,.print-area td{border:1px solid #000;padding:6px;color:#000;font-size:11pt}
-  .print-area th{background:#eee !important;color:#000 !important}
-  #receipt.print-area{width:80mm;padding:5mm;font-size:14pt;font-family:"Times New Roman",Times,serif;line-height:1.5}
-  #floatReceipt.print-area{width:80mm;padding:5mm;font-size:14pt;font-family:"Times New Roman",Times,serif;line-height:1.5}
-  @page{size:A4;margin:12mm}
-}
+#permChecks{display:grid !important;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:12px 0}
+#permChecks label{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:9px 10px;font-size:13px;font-weight:600;cursor:pointer}
+#permChecks label input{width:16px;height:16px;margin:0;flex-shrink:0}
+#userList{overflow-x:auto;-webkit-overflow-scrolling:touch}
+#userList table{width:100%}
+#userList th{white-space:nowrap}
+#userList td{vertical-align:top;white-space:nowrap}
+#userList td label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;margin-right:8px}
+#userList td label input[type="checkbox"]{width:15px;height:15px;margin:0}
+#userList td button{display:inline-block;margin:2px 4px 2px 0;padding:8px 12px;font-size:12px;white-space:nowrap}
+@media(max-width:700px){#permChecks{grid-template-columns:1fr 1fr}.card{margin:8px;padding:14px}}
+@media print{body{background:#fff !important}header,.nav,.no-print,button{display:none !important}.card{box-shadow:none !important;border:none !important;margin:0 !important;padding:0 !important}body *{visibility:hidden}.print-area,.print-area *{visibility:visible}.print-area{position:absolute;left:0;top:0;width:210mm;padding:12mm;font-size:12pt;color:#000;background:#fff}.print-area table{width:100%;border-collapse:collapse}.print-area th,.print-area td{border:1px solid #000;padding:6px;color:#000;font-size:11pt}.print-area th{background:#eee !important;color:#000 !important}#receipt.print-area{width:80mm;padding:5mm;font-size:14pt;font-family:"Times New Roman",Times,serif;line-height:1.5}#floatReceipt.print-area{width:80mm;padding:5mm;font-size:14pt;font-family:"Times New Roman",Times,serif;line-height:1.5}@page{size:A4;margin:12mm}}
+/* ===== STEP 1 - POS LIKE PICTURE 1 + 3 - ADDED ONLY AT BOTTOM, NEVER TOUCHES OTHER PAGES ===== */
+#page-pos .pos-new{background:#eef2f7;border:1px solid #b8c4d6;border-radius:6px;padding:8px}
+#page-pos .pos-new label{font-size:11px;font-weight:700;color:#111;display:block;margin:0}
+#page-pos .pos-new input,#page-pos .pos-new select{width:100%;padding:6px;margin:0;font-size:13px;border:1px solid #999;border-radius:4px}
+#page-pos .pos-top{display:grid;grid-template-columns:70px 90px 130px 140px 140px 140px 140px 110px 120px;gap:6px}
+#page-pos .pos-grid-head{display:grid;grid-template-columns:110px 1fr 70px 90px 70px 100px 110px 130px 40px;gap:4px;background:#2e4a7a;color:#fff;font-size:13px;font-weight:800;padding:8px 6px}
+#page-pos #cart{border:1px solid #b8c4d6;border-top:none;min-height:420px;background:#fff}
+#page-pos .cart-row{display:grid !important;grid-template-columns:110px 1fr 70px 90px 70px 100px 110px 130px 40px !important;gap:4px;align-items:center;padding:8px 6px;border-bottom:1px solid #e5e7eb;background:#f8fbff}
+#page-pos #cart, #page-pos .cart-row, #page-pos .cart-row span, #page-pos .cart-row b, #page-pos .cart-row small{font-family:"Times New Roman",Times,serif !important;font-size:16px !important;line-height:1.4}
+#page-pos .cart-row button{font-family:"Times New Roman",Times,serif !important;font-size:16px !important;padding:2px 8px !important}
+#page-pos .pos-footer{display:grid;grid-template-columns:1fr 140px 120px 110px 200px;gap:6px;margin-top:8px;align-items:end;background:#eef2f7;padding:8px;border:1px solid #b8c4d6;border-radius:4px}
+#page-pos .pos-total{background:#fff;border:1px solid #999;border-radius:4px;overflow:hidden;text-align:center}
+#page-pos .pos-total .tt{background:#d9d9d9;padding:4px;font-size:12px}
+#page-pos .pos-total .tv{background:#fff200;color:#1e40af;padding:6px;font-size:22px}
+#page-pos .pos-total .tk{background:#2e4a7a;color:#fff;padding:4px;font-size:12px}
+#page-pos #posPayPopup{font-family:"Times New Roman",Times,serif}
+#page-pos #posPayPopup input,#page-pos #posPayPopup select{padding:8px;font-size:14px}
+@media(max-width:900px){#page-pos .pos-top{grid-template-columns:1fr 1fr 1fr}#page-pos .pos-grid-head{display:none}#page-pos .pos-footer{grid-template-columns:1fr 1fr}}
