@@ -98,7 +98,7 @@
 <div id="cashierReceiptCopy" class="card hidden print-area" style="border:2px solid #000"><h3 style="text-align:center">🧾 RECEIPT COPY</h3><div id="cashierReceiptBody"></div><div class="no-print" style="display:flex;gap:8px"><button class="green" onclick="cashierPrintReceiptCopy()">🖨️ Print Copy</button><button onclick="document.getElementById('cashierReceiptCopy').classList.add('hidden')">Close</button></div></div>
 <div class="cashiers-wrap">
 <div class="card cashiers-left"><h3>🧾 Cashiers Centre</h3><label>Location</label><select id="cashLoc" onchange="renderCashiersCentre()"></select><label>🔍 Cashier</label><select id="cashSearch" onchange="cashSelectCashier(this.value)"><option>All</option></select><div style="display:flex;gap:8px"><div style="flex:1"><label>From</label><input type="date" id="cashFrom" onchange="renderCashiersCentre()"></div><div style="flex:1"><label>To</label><input type="date" id="cashTo" onchange="renderCashiersCentre()"></div></div><button onclick="renderCashiersCentre()" style="width:100%;margin-top:8px">🔄 Refresh</button><div id="cashierSummary"></div></div>
-<div class="card cashiers-right"><h3>📄 Receipts — <span id="cashSelectedName">All Cashiers</span></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>From</label><input type="date" id="cashRightFrom" onchange="renderCashiersCentre()"></div><div><label>To</label><input type="date" id="cashRightTo" onchange="renderCashiersCentre()"></div><button onclick="renderCashiersCentre()">🔄 Refresh</button><button onclick="cashierDeleteSelected()" class="red">❌ Delete</button><button onclick="cashierViewSummary()">📄 View Summary</button></div><p style="font-size:12px;color:#666">Double-click a receipt row to show its written copy at the top.</p><div id="cashierLedger"></div><div id="cashierSummaryPrint" class="print-area"></div></div>
+<div class="card cashiers-right"><h3>📄 Receipts — <span id="cashSelectedName">All Cashiers</span></h3><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><input type="hidden" id="cashRightFrom"><input type="hidden" id="cashRightTo"><button onclick="renderCashiersCentre()">🔄 Refresh</button><button onclick="cashierDeleteSelected()" class="red">❌ Delete</button><button onclick="cashierViewSummary()">📄 View Summary</button></div><p style="font-size:12px;color:#666">Double-click a receipt row to show its written copy at the top.</p><div id="cashierLedger"></div><div id="cashierSummaryPrint" class="print-area"></div></div>
 </div></div>
 <div id="page-others" class="page hidden">
 <div class="card" id="customersCentreCard">
@@ -148,7 +148,7 @@
 <div class="flex"><input id="custReturnQty" type="number" placeholder="Qty to Return (for selected item)"><input id="custReturnReason" placeholder="Reason e.g. Damaged / Wrong item"></div>
 <div style="display:flex;gap:8px"><button class="red" onclick="custSaveReturn()">💾 SAVE Return</button><button onclick="custHideAll()">Close</button></div>
 </div>
-<div id="custLoyaltyBox" style="display:none;border:2px solid #facc15;border-radius:10px;padding:12px;margin-top:10px;background:#fff">
+<div id="custLoyaltyBox" style="display:none;border:2px solid #facc15;border-radius:12px;padding:12px;margin-top:10px;background:#fff">
 <h4 style="margin:0">6️⃣ Loyalty Points Details</h4>
 <div class="flex"><input id="custLoyaltyName" placeholder="Customer's Name (enter name)"><input id="custLoyaltyCard" placeholder="Card Number (Phone No)"><input type="date" id="custLoyaltyIssue" title="Issuing Date"><input type="date" id="custLoyaltyExpiry" title="Expiry Date"></div>
 <div class="flex"><label><input type="checkbox" id="custLoyaltyActive" checked> Active</label><label><input type="checkbox" id="custLoyaltySuspended"> Suspended</label><button class="green" onclick="custSaveLoyalty()">💾 Save Loyalty Card</button></div>
@@ -373,7 +373,7 @@
 </div>
 <div id="repPanel-archive" class="rep-panel">
 <h4>📦 Archive - Sales Older Than 90 Days</h4>
-<p style="font-size:13px">Recent sales under 90 days are NEVER touched. Only older sales move to EMBU_ARCHIVE.</p>
+<p style="font-size:13px">Recent sales under 90 days are NEVER touched. Only older sales move to LATTIES_ARCHIVE.</p>
 <div class="rep-filter">From <input type="date" id="archFrom"> To <input type="date" id="archTo"> Store <select id="archStore"><option>All Stores (Whole Business)</option></select> Rep <select id="archRep"><option>All Sales Reps</option></select> Search <input id="archSearch" placeholder="Receipt / Customer / Rep"></div>
 <div class="rep-filter"><button onclick="archivePreview()">📦 Preview Archive (Safe - Moves Nothing)</button><button onclick="viewArchive()">👁️ View Archive</button><button onclick="renderArchiveSummaries()">📊 Monthly Summaries for Loan</button></div>
 <div id="archiveResult" class="print-area"></div>
