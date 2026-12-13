@@ -142,14 +142,52 @@ function custSaveQuote(){
 // 5. SALES RETURNS - Receipt Filter - Search inputs now live inside this box in index.html
 function custReturnFilter(){
   let rec=(document.getElementById('custReturnReceipt')?.value||'').trim(); if(!rec) return alert('Enter Receipt Number first');
+  // FIXED: POS saves sale as sale.no = R123456 - old code checked receipt/receiptNo/ref/id only, so it NEVER found it.
+  // FIXED 2: Sales older than 90 days are in ARCHIVE (archGet().sales), not DB.sales - search there too.
+  let norm=function(v){ return String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); };
+  let qNorm=norm(rec);
+  let qDigits=String(rec||'').replace(/\D/g,'');
+  let matches=function(s){
+    let candidates=[s.no, s.receipt, s.receiptNo, s.receiptNumber, s.ref, s.id, s.saleNo, s.invoiceNo];
+    for(let c of candidates){
+      if(!c) continue;
+      let cNorm=norm(c);
+      if(!cNorm) continue;
+      if(cNorm===qNorm) return true;
+      if(cNorm.includes(qNorm) || qNorm.includes(cNorm)) return true;
+      let cDigits=String(c).replace(/\D/g,'');
+      if(qDigits && cDigits && (cDigits===qDigits || cDigits.includes(qDigits) || qDigits.includes(cDigits))) return true;
+    }
+    return false;
+  };
   let sales=DB.sales||DB.receipts||DB.salesList||[];
-  let found=sales.filter(s=>{ let r=(s.receipt||s.receiptNo||s.ref||s.id||'').toString().toLowerCase(); return r.includes(rec.toLowerCase()); });
+  let found=sales.filter(matches);
+  let fromArchive=false;
+  if(!found.length && typeof archGet==='function'){
+    try{
+      let archSales=(archGet().sales||[]);
+      let archFound=archSales.filter(matches);
+      if(archFound.length){ found=archFound; fromArchive=true; }
+    }catch(e){}
+  }
   let el=document.getElementById('custReturnItems');
-  if(!found.length){ el.innerHTML=`<p style="color:#b91c1c">No sale found with receipt <b>${rec}</b>. Check Receipt No. on the receipt. If your POS saves sales under a different name, tell me and I will link it.</p>`; window._custReturnSale=null; return; }
+  if(!el) return;
+  if(!found.length){
+    let last5=(sales||[]).slice(-5).reverse().map(s=>s.no||s.receipt||s.ref||s.id||'').filter(Boolean);
+    el.innerHTML=`<p style="color:#b91c1c">No sale found with receipt <b>${rec}</b>.</p><p style="font-size:12px">POS receipts look like <b>R123456</b> - copy it exactly from the receipt. Try typing only the numbers, e.g. <b>123456</b>.</p>`+(last5.length?`<p style="font-size:12px">Last receipts in system: <b>${last5.join(', ')}</b> - try one of these to test.</p>`:`<p style="font-size:12px">No sales in DB.sales yet - make a sale first in POS.</p>`);
+    window._custReturnSale=null; window._custReturnItems=[]; return;
+  }
   let sale=found[0]; window._custReturnSale=sale; let items=sale.items||sale.lines||sale.cart||[];
   if(!items.length){ el.innerHTML='<p>No items in this receipt.</p>'; return; }
   window._custReturnItems=items.map((it,i)=>({idx:i,name:it.name||it.item||('Item '+(i+1)),qty:it.qty||it.quantity||1,price:it.sell||it.price||it.selling||0,selected:false}));
+  let foundNo=sale.no||sale.receipt||sale.receiptNo||sale.ref||sale.id||rec;
+  let foundCust=sale.customer||'';
+  let foundTotal=sale.total||'';
+  let foundDate=sale.date||sale.saleDate||'';
   custReturnRenderItems();
+  let banner=document.createElement('div');
+  banner.innerHTML=`<div style="background:#dcfce7;border:2px solid #059669;border-radius:8px;padding:8px;margin-bottom:8px">✅ Found Receipt: <b>${foundNo}</b>${fromArchive?' <b>(From Archive - older than 90 days)</b>':''}${foundCust?` | Customer on receipt: <b>${foundCust}</b>`:''}${foundDate?` | Date: ${foundDate}`:''}${foundTotal!==''?` | Total: <b>${foundTotal}</b>`:''}</div>`;
+  el.prepend(banner);
 }
 function custReturnRenderItems(){ let el=document.getElementById('custReturnItems'); let items=window._custReturnItems||[]; el.innerHTML=`<p style="font-weight:700">Receipt: <b>${document.getElementById('custReturnReceipt').value}</b> - Click / Double-click an item to select it:</p>`+items.map((it,i)=>`<div onclick="window._custReturnItems[${i}].selected=!window._custReturnItems[${i}].selected;custReturnRenderItems()" ondblclick="window._custReturnItems[${i}].selected=true;custReturnRenderItems()" style="padding:8px;border:2px solid ${it.selected?'#ef4444':'#ddd'};border-radius:8px;margin:4px 0;cursor:pointer;background:${it.selected?'#fef2f2':'#fff'}"><b>${it.selected?'✅ ':''}${it.name}</b> - Sold Qty: ${it.qty} - Price: ${it.price.toLocaleString()} - <small>Click to select</small></div>`).join(''); }
 function custReturnSelectAll(){ (window._custReturnItems||[]).forEach(it=>it.selected=true); custReturnRenderItems(); }
