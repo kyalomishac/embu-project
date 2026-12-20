@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SEVICAM POS - LATTIES SHOP LTD</title>
+<title>SEVICAM POS - EMBU SHOP LTD</title>
 <link rel="stylesheet" href="css/style.css">
 <style>
 @media print{body *{visibility:hidden}.print-area,.print-area *{visibility:visible}.print-area{position:absolute;left:0;top:0;width:210mm;padding:12mm;font-size:12pt;color:#000;background:#fff}.no-print{display:none!important}}
@@ -53,17 +53,22 @@
 .cashiers-left th,.cashiers-left td,.cashiers-right th,.cashiers-right td{border-bottom:1px solid #eee;padding:8px;text-align:left}
 .cashiers-left tr.selected,.cashiers-right tr.selected{background:#fef08a}
 .cashiers-right tr{cursor:pointer}
+/* ===== MEDIA - LIGHT BLUE, CLICKED = BLUE ===== */
+.media-grid{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.media-grid button{background:#bae6fd;color:#0c4a6e;font-weight:900;border:2px solid #38bdf8;padding:12px 16px;border-radius:8px;cursor:pointer}
+.media-grid button:hover{background:#2563eb;color:#fff;border-color:#2563eb}
+.media-grid button:active,.media-grid button.active{background:#2563eb;color:#fff;border-color:#1d4ed8}
 </style>
 </head>
 <body>
 <header id="topHeader" class="hidden">
-<div><b id="headerBizName">LATTIES SHOP LTD</b><div id="storeTop">Please Login</div></div>
+<div><b id="headerBizName">EMBU SHOP LTD</b><div id="storeTop">Please Login</div></div>
 <div style="display:flex;gap:8px;align-items:center"><span style="font-size:12px">Operating From:</span><select id="defaultLocation" onchange="changeDefaultLocation(this.value)" style="width:200px;margin:0"></select><button onclick="openChangePassword()" class="grey">Change Password</button><button onclick="logout()" class="grey">Logout</button></div>
 </header>
 <div id="loginPage" class="login-wrap">
 <div class="login-logo">🛍️</div>
 <p style="text-align:center;font-weight:900;color:#7c3aed;letter-spacing:2px;margin:0">SEVICAM POS</p>
-<h1 class="login-title" id="loginBizName">LATTIES SHOP LTD</h1>
+<h1 class="login-title" id="loginBizName">EMBU SHOP LTD</h1>
 <p class="login-sub">Quality • Affordable • Trusted</p>
 <div class="login-card">
 <h2 style="margin:0;color:#7c3aed">Welcome Back 👋</h2>
@@ -287,7 +292,7 @@
 <div id="floatList"></div>
 </div>
 <div id="receipt" class="card hidden print-area">
-<h3 style="text-align:center"><span id="rBizName">LATTIES SHOP LTD</span></h3>
+<h3 style="text-align:center"><span id="rBizName">EMBU SHOP LTD</span></h3>
 <p id="rFooter" style="text-align:center"></p>
 <p>Receipt #: <span id="rNo"></span> | <span id="rDate"></span><br>Cashier: <span id="rCashier"></span> | Sales Rep: <span id="rRep"></span> | Store: <span id="rStore"></span> | Payment: <span id="rPay"></span> | M-Pesa: <span id="rMpesaCode">-</span> | Customer: <span id="rCust"></span></p>
 <hr><div id="rItems"></div><hr>
@@ -620,7 +625,7 @@ From <input type="date" id="accFrom"> To <input type="date" id="accTo"> <button 
 <div><label>Ref No</label><input id="supRevRef" value="601"></div>
 <div><label>Supplier</label><select id="supRevSup"></select></div>
 <div><label>Date</label><input type="date" id="supRevDate"></div>
-<div><label>Location</label><select id="supRevStore"><option>LATTIES STORE</option><option>LATTIES VIP</option></select></div>
+<div><label>Location</label><select id="supRevStore"><option>EMBU STORE</option><option>EMBU VIP</option></select></div>
 </div>
 <button onclick="supRevLoad()" style="margin-top:8px;background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px">🔍 Load Bill</button>
 <h4>Items on Original Bill - tick to reverse</h4>
@@ -690,11 +695,38 @@ From <input type="date" id="accFrom"> To <input type="date" id="accTo"> <button 
 </div>
 <div id="repPanel-archive" class="rep-panel">
 <h4>📦 Archive - Sales Older Than 90 Days</h4>
-<p style="font-size:13px">Recent sales under 90 days are NEVER touched. Only older sales move to LATTIES_ARCHIVE.</p>
+<p style="font-size:13px">Recent sales under 90 days are NEVER touched. Only older sales move to EMBU_ARCHIVE.</p>
 <div class="rep-filter">From <input type="date" id="archFrom"> To <input type="date" id="archTo"> Store <select id="archStore"><option>All Stores (Whole Business)</option></select> Rep <select id="archRep"><option>All Sales Reps</option></select> Search <input id="archSearch" placeholder="Receipt / Customer / Rep"></div>
 <div class="rep-filter"><button onclick="archivePreview()">📦 Preview Archive (Safe - Moves Nothing)</button><button onclick="viewArchive()">👁️ View Archive</button><button onclick="renderArchiveSummaries()">📊 Monthly Summaries for Loan</button></div>
 <div id="archiveResult" class="print-area"></div>
 </div>
+</div>
+</div>
+<!-- ===== MEDIA - FOR THE BUSINESS TO REPLY TO CUSTOMERS ===== -->
+<div id="page-media" class="page hidden">
+<div class="card">
+<h3>📱 Media - Reply To Customers & Post Adverts</h3>
+<p style="font-size:13px">This is for <b>YOU (the shop)</b> — open your business accounts and reply to customers who ordered.</p>
+<h4>💬 Reply To Customers</h4>
+<div class="media-grid">
+<button data-media="whatsapp">💬 Open WhatsApp Business - Reply to Customers</button>
+<button data-media="tiktok">🎵 Open TikTok - Reply to Comments</button>
+<button data-media="instagram">📸 Open Instagram - Reply to DMs</button>
+<button data-media="facebook">📘 Open Facebook Page - Reply to Messages</button>
+</div>
+<h4>📢 Post Advert</h4>
+<div class="media-grid">
+<button data-media="copy-advert">📋 Copy Advert Text</button>
+<button data-media="share-whatsapp">Share Advert on WhatsApp</button>
+<button data-media="tiktok-studio">🎬 Open TikTok Studio to Post</button>
+</div>
+<p style="font-size:12px;color:#666">WhatsApp opens web.whatsapp.com — login with your shop's WhatsApp Business number once, then reply from there.</p>
+</div>
+<div class="card">
+<h3>📝 Quick Advert Text - Copy & Paste</h3>
+<textarea id="mediaAdvertText" rows="4" style="width:100%">🔥 EMBU SHOP LTD - Quality • Affordable • Trusted 👟🛍️ Visit us today! WhatsApp us to order. #Embu #Kenya</textarea>
+<button onclick="navigator.clipboard.writeText(document.getElementById('mediaAdvertText').value);alert('Advert copied!')">📋 Copy Advert Text</button>
+<button data-media="share-whatsapp">Share Advert on WhatsApp</button>
 </div>
 </div>
 </div>
@@ -724,6 +756,32 @@ From <input type="date" id="accFrom"> To <input type="date" id="accTo"> <button 
 <script src="js/archive.js?v=1"></script>
 <script src="js/accounts.js?v=4"></script>
 <script src="js/cashiers.js?v=2"></script>
+<script src="js/media.js?v=3"></script>
+<script>
+// ===== ADD MEDIA TAB AFTER CUSTOMERS, PROCUREMENT & REPORTS =====
+// Nav is built by app.js, so we add the button after nav loads, and re-add if nav rebuilds
+function addMediaNavButton(){
+  var nav = document.getElementById('navBar');
+  if(!nav || document.getElementById('navBtnMedia')) return;
+  var btn = document.createElement('button');
+  btn.id = 'navBtnMedia';
+  btn.textContent = '📱 Media';
+  btn.onclick = function(){
+    if(typeof showPage === 'function') showPage('media');
+    else { document.querySelectorAll('.page').forEach(function(p){p.classList.add('hidden')}); document.getElementById('page-media').classList.remove('hidden'); }
+  };
+  // Insert after the Others / Customers button if found, else at end
+  var othersBtn = null;
+  nav.querySelectorAll('button').forEach(function(b){
+    var t = (b.textContent||'').toLowerCase();
+    if(t.indexOf('others')>-1 || t.indexOf('customers')>-1 || t.indexOf('procurement')>-1) othersBtn = b;
+  });
+  if(othersBtn && othersBtn.nextSibling) nav.insertBefore(btn, othersBtn.nextSibling);
+  else nav.appendChild(btn);
+}
+document.addEventListener('DOMContentLoaded', function(){ setTimeout(addMediaNavButton, 500); setTimeout(addMediaNavButton, 1500); });
+setInterval(addMediaNavButton, 3000);
+</script>
 <script>window.addEventListener('load',function(){try{if(typeof renderPrinterSettings==='function')renderPrinterSettings();}catch(e){}});</script>
 </body>
 </html>
