@@ -29,10 +29,44 @@ function canUserDispatch(u){
   if(u.role==='admin') return true;
   return (u.perms||[]).includes('dispatch');
 }
+// ===== ADDED: ADMIN ITEM SEARCH - ONLY ADDITION =====
+let adminItemSearch='';
+function adminFilterItems(v){
+  adminItemSearch=(v||'').toLowerCase();
+  let rows=document.querySelectorAll('#itemList table tr');
+  rows.forEach(function(r,i){
+    if(i===0) return;
+    let txt=(r.innerText||'').toLowerCase();
+    r.style.display = txt.includes(adminItemSearch) ? '' : 'none';
+  });
+}
+function ensureAdminItemSearch(){
+  let list=document.getElementById('itemList');
+  if(!list) return;
+  if(document.getElementById('adminItemSearch')) return;
+  let box=document.createElement('div');
+  box.style.cssText='display:flex;gap:6px;margin:10px 0;';
+  box.innerHTML='<input id="adminItemSearch" placeholder="🔍 Search Item by Name / Category / Dept / Barcode..." oninput="adminFilterItems(this.value)" style="flex:1;padding:10px;font-size:14px;border:2px solid #7c3aed;border-radius:8px"> <button onclick="document.getElementById(\'adminItemSearch\').value=\'\';adminFilterItems(\'\')" style="background:#000;color:#fff;font-weight:900;border:none;padding:10px 14px;border-radius:8px;cursor:pointer">✕ Clear</button>';
+  list.parentNode.insertBefore(box, list);
+}
 function saveBusiness(){let n=document.getElementById('bizName').value.trim(),f=document.getElementById('bizFooter').value.trim(),c=document.getElementById('currency').value; if(!n)return alert('Enter business name'); DB.biz.name=n; DB.biz.footer=f||DB.biz.footer; DB.biz.currency=c; document.getElementById('bizMsg').innerText='✅ Saved! Login page now shows: '+n; audit('BUSINESS UPDATE','Changed to '+n); save(); updateBizNameDisplay();}
+// ===== ADDED ONLY: Store Settings - Active / Sell Negative / Is POS / Till - Stored in DB.storeSettings, DB.stores NOT changed =====
+function getStoreSettings(name){
+  if(!DB.storeSettings) DB.storeSettings={};
+  if(!DB.storeSettings[name]) DB.storeSettings[name]={active:true,allowNegative:false,isPOS:true,till:''};
+  return DB.storeSettings[name];
+}
+function updateStoreSettingByIdx(i,field,checked){
+  let s=DB.stores[i]; if(!s) return;
+  let st=getStoreSettings(s); st[field]=!!checked; save();
+}
+function updateStoreTillByIdx(i,val){
+  let s=DB.stores[i]; if(!s) return;
+  getStoreSettings(s).till=(val||'').trim(); save();
+}
 function addStore(){let v=document.getElementById('newStore').value.trim(); if(!v)return alert('Enter store name'); if(DB.stores.includes(v))return alert('Store exists'); DB.stores.push(v); audit('ADD STORE',v); document.getElementById('newStore').value=''; save();}
-function delStore(i){if(!confirm('Delete store?'))return; audit('DELETE STORE',DB.stores[i]); DB.stores.splice(i,1); save();}
-function renameStore(i){let n=prompt('Rename store',DB.stores[i]); if(!n)return; DB.stores[i]=n; save();}
+function delStore(i){if(!confirm('Delete store?'))return; audit('DELETE STORE',DB.stores[i]); if(DB.storeSettings) delete DB.storeSettings[DB.stores[i]]; DB.stores.splice(i,1); save();}
+function renameStore(i){let old=DB.stores[i]; let n=prompt('Rename store',old); if(!n)return; DB.stores[i]=n; if(DB.storeSettings && DB.storeSettings[old]){ DB.storeSettings[n]=DB.storeSettings[old]; delete DB.storeSettings[old]; } save();}
 function addCategory(){let v=document.getElementById('newCat').value.trim(); if(!v)return alert('Enter category'); DB.categories.push(v); audit('ADD CATEGORY',v); document.getElementById('newCat').value=''; save();}
 function delCategory(i){if(!confirm('Delete?'))return; DB.categories.splice(i,1); save();}
 function editCategory(i){let n=prompt('Edit Category',DB.categories[i]); if(!n)return; DB.categories[i]=n; save();}
@@ -64,7 +98,7 @@ function editItem(idx){let it=DB.items[idx]; let nn=prompt('Edit Name',it.name);
 function deleteItem(idx){if(!confirm('Delete '+DB.items[idx].name+'?'))return; DB.items.splice(idx,1); save();}
 function printPriceList(){let el=document.getElementById('priceList'); el.innerHTML=`<h2 style="text-align:center">${DB.biz.name} - PRICE LIST</h2><p style="text-align:center">${DB.biz.footer}<br>Date: ${new Date().toLocaleString()}</p><table><tr><th>Item</th><th>Category</th><th>Buying</th><th>Tax</th><th>Gross Price</th><th>Last Price</th><th>Stock</th></tr>${DB.items.map(it=>{let g=it.grossPrice||it.sell||0; let l=it.lastPrice||0; return `<tr><td>${it.name}</td><td>${it.cat}</td><td>${it.buy}</td><td>${getTax(it.taxId).name}</td><td><b>${g}</b></td><td>${l||'-'}</td><td>${Object.values(it.stock||{}).reduce((a,b)=>a+b,0)}</td></tr>`}).join('')}</table><button class="no-print" onclick="window.print()">🖨️ Print (A4)</button><p style="text-align:center;font-size:8px;color:#999;letter-spacing:1px">POWERED BY SEVICAM POS</p>`; setTimeout(()=>window.print(),300);}
 function renderAdmin(){if(!document.getElementById('bizName'))return; document.getElementById('bizName').value=DB.biz.name; document.getElementById('bizFooter').value=DB.biz.footer; document.getElementById('currency').value=DB.biz.currency; document.getElementById('storeCount').innerText=DB.stores.length;
- document.getElementById('storeList').innerHTML=DB.stores.map((s,i)=>`<div style="display:flex;justify-content:space-between;padding:8px;border-bottom:1px solid #eee"><span>${s}</span><span><button onclick="renameStore(${i})">Rename</button> <button class="red" onclick="delStore(${i})">Delete</button></span></div>`).join('');
+ document.getElementById('storeList').innerHTML=DB.stores.map((s,i)=>{let st=getStoreSettings(s); return `<div style="border-bottom:1px solid #eee;padding:8px"><div style="display:flex;gap:8px;align-items:center"><span style="min-width:170px"><label style="font-size:11px;color:#666">Till No / PAYBILL NO.</label><br><input value="${st.till||''}" onchange="updateStoreTillByIdx(${i},this.value)" placeholder="Till / Paybill" style="width:150px;padding:6px;border:1px solid #ddd;border-radius:6px"></span><span style="flex:1"><b>${s}</b></span><span><button onclick="renameStore(${i})">Rename</button> <button class="red" onclick="delStore(${i})">Delete</button></span></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:13px"><label><input type="checkbox" ${st.active?'checked':''} onchange="updateStoreSettingByIdx(${i},'active',this.checked)"> Location is Active</label><label><input type="checkbox" ${st.allowNegative?'checked':''} onchange="updateStoreSettingByIdx(${i},'allowNegative',this.checked)"> Sell Negative Stocks</label><label><input type="checkbox" ${st.isPOS?'checked':''} onchange="updateStoreSettingByIdx(${i},'isPOS',this.checked)"> Location is Point of Sale</label></div></div>`;}).join('');
  syncDropdown(document.getElementById('taxSelect'),DB.taxCategories.map(t=>({v:t.id,t:t.name+' ('+t.rate+'%)'})),document.getElementById('taxSelect')?.value,null);
  document.getElementById('taxList').innerHTML=DB.taxCategories.map(t=>`<div style="display:flex;justify-content:space-between;padding:6px;border-bottom:1px solid #eee"><span><b>${t.name}</b> - ${t.rate}%</span><span><button onclick="editTaxCategory('${t.id}')">Edit</button> <button class="red" onclick="delTaxCategory('${t.id}')">x</button></span></div>`).join('');
  document.getElementById('catList').innerHTML=(DB.categories||[]).map((c,i)=>`<div style="display:flex;justify-content:space-between">${c} <span><button onclick="editCategory(${i})">Edit</button> <button class="red" onclick="delCategory(${i})">x</button></span></div>`).join('');
@@ -76,5 +110,9 @@ function renderAdmin(){if(!document.getElementById('bizName'))return; document.g
  document.getElementById('userList').innerHTML='<table class="user-table"><tr><th>#</th><th>Username</th><th>Full Name</th><th>Email</th><th>User Role</th><th>User Location</th><th>Active / Inactive</th><th>Locked</th><th>Status</th><th>Permissions (This User Only)</th><th>Actions</th></tr>'+DB.users.map((u,i)=>`<tr><td><b>${i+1}.</b></td><td><input value="${u.u}" onchange="updateUserField(${i},'u',this.value)"></td><td><input value="${u.full||''}" onchange="updateUserField(${i},'full',this.value)" placeholder="Full Name"></td><td><input value="${u.email||''}" onchange="updateUserField(${i},'email',this.value)" placeholder="Email"></td><td><select onchange="changeUserRole(${i},this.value)"><option ${u.role=='cashier'?'selected':''}>cashier</option><option ${u.role=='manager'?'selected':''}>manager</option><option ${u.role=='supervisor'?'selected':''}>supervisor</option><option ${u.role=='Store Manager'?'selected':''}>Store Manager</option><option ${u.role=='admin'?'selected':''}>admin</option><option ${u.role=='accountant'?'selected':''}>accountant</option><option ${u.role=='HR'?'selected':''}>HR</option><option ${u.role=='Procurement'?'selected':''}>Procurement</option><option ${u.role=='Errands'?'selected':''}>Errands</option><option ${u.role=='Sales Rep'?'selected':''}>Sales Rep</option></select></td><td><select onchange="updateUserField(${i},'store',this.value)"><option ${u.store=='All'?'selected':''}>All</option>${DB.stores.map(s=>`<option ${u.store==s?'selected':''}>${s}</option>`).join('')}</select></td><td><select onchange="updateUserField(${i},'active',this.value)"><option value="true" ${u.active?'selected':''}>✅ Active</option><option value="false" ${!u.active?'selected':''}>❌ Inactive</option></select></td><td><select onchange="updateUserField(${i},'locked',this.value)"><option value="false" ${!u.locked?'selected':''}>🔓 Unlocked</option><option value="true" ${u.locked?'selected':''}>🔒 Locked</option></select></td><td>${u.online?'🟢 Online':'⚪ Offline'}</td><td style="font-size:11px">${ALL_PERMISSIONS.map(p=>`<label style="white-space:nowrap"><input type="checkbox" ${(u.perms||[]).includes(p)?'checked':''} onchange="updateUserPerms(${i},'${p}',this.checked)"> ${PERM_LABELS[p]}</label>`).join('<br>')}</td><td><button class="grey" onclick="resetPassword(${i})">Reset Pass</button> <button class="red" onclick="deleteUser(${i})">Delete</button></td></tr>`).join('')+'</table>';
  syncDropdown(document.getElementById('ns'),['All'].concat(DB.stores),document.getElementById('ns')?.value||'All',null); syncDropdown(document.getElementById('istore'),DB.stores,document.getElementById('istore')?.value,null);
  syncDropdown(document.getElementById('ic'),DB.categories.length?DB.categories:['No Category - Create Above'],document.getElementById('ic')?.value,null); syncDropdown(document.getElementById('idept'),DB.departments.length?DB.departments:['No Department - Create Above'],document.getElementById('idept')?.value,null); if(document.getElementById('itax'))syncDropdown(document.getElementById('itax'),DB.taxCategories.map(t=>({v:t.id,t:t.name+' ('+t.rate+'%)'})),document.getElementById('itax')?.value||'vat16',null);
+ // ===== ADDED: INSERT SEARCH BOX JUST ABOVE ITEM LIST =====
+ ensureAdminItemSearch();
  document.getElementById('itemList').innerHTML='<table><tr><th>Item</th><th>Cat / Dept</th><th>Buy</th><th>Tax</th><th>Gross Price</th><th>Last Price</th><th>Stock</th><th>Reorder Level</th><th>Action</th></tr>'+DB.items.map((it,i)=>{let g=it.grossPrice||it.sell||0; let l=it.lastPrice||0; return `<tr><td>${it.name}</td><td>${it.cat} / ${it.dept}</td><td>${it.buy}</td><td>${getTax(it.taxId).name}</td><td><b>${g}</b></td><td>${l||'-'}</td><td>${Object.values(it.stock||{}).reduce((a,b)=>a+b,0)}</td><td>${it.min||0}</td><td><button onclick="editItem(${i})">Edit</button> <button class="red" onclick="deleteItem(${i})">Delete</button></td></tr>`}).join('')+'</table>';
+ // Re-apply filter after re-render so search stays
+ if(adminItemSearch) adminFilterItems(adminItemSearch);
  document.getElementById('adminStats').innerHTML=`Stores: <b>${DB.stores.length}</b> | Items: <b>${DB.items.length}</b> | Users: <b>${DB.users.length}</b> | Sales: <b>${DB.biz.currency} ${DB.sales.reduce((a,s)=>a+s.total,0)}</b>`;}

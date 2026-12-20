@@ -43,11 +43,20 @@ function saveTransferSelection(){
 function getItemBarcode(it){ return String(it.barcode||it.code||it.sku||it.bar||it.itemCode||''); }
 function getItemCat(it){ return it.cat||it.category||it.catName||''; }
 function getItemDept(it){ return it.dept||it.department||it.dep||it.section||''; }
-// ---------- PRICE LEVELS: Gross = default selling, Last = lower second price ----------
 function getItemGrossInv(it){ return +it.grossPrice||+it.sell||0; }
 function getItemLastInv(it){ return +it.lastPrice||0; }
-// ---------- DEFAULT DATE HELPER - ONLY ADDITION ----------
 function todayISO(){ return new Date().toISOString().slice(0,10); }
+// ===== STORE SETTINGS ENFORCEMENT - ADDED ONLY - Reads DB.storeSettings from Admin =====
+function getStoreSettingsInv(name){
+  if(!DB.storeSettings) DB.storeSettings={};
+  if(!DB.storeSettings[name]) DB.storeSettings[name]={active:true,allowNegative:false,isPOS:true,till:''};
+  return DB.storeSettings[name];
+}
+function invCheckStoreActive(loc){
+  let s=getStoreSettingsInv(loc);
+  if(s.active===false) return {ok:false,msg:'⛔ Location is INACTIVE.\n'+loc+' cannot make any transaction.'};
+  return {ok:true};
+}
 
 // ---------- ITEM 1: INVENTORY STATUS BY LOCATION ----------
 function renderInvStatusByLocation(){
@@ -171,7 +180,6 @@ function getTransferDateISO(tr){
   if(tr.dispatchedDate){ let d=new Date(tr.dispatchedDate); if(!isNaN(d)) return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
   return getRequestDateISO(tr);
 }
-// --- Borrowed layout helpers: split Date + Time, Total Cost, Comments ---
 function splitTransferDateTime(tr){
   let iso=getRequestDateISO(tr); let time='';
   if(tr.date){ let m=String(tr.date).match(/(\d{1,2}:\d{2}(:\d{2})?\s?[AP]M?)/i); if(m) time=m[0]; }
@@ -187,7 +195,6 @@ function setTransferTab(tab){
   window._transferTab=tab;
   renderTransferSection();
 }
-// Filter UIs - toolbar style like picture, same IDs / same fields
 function ensureRequestFilterUI(){
   if(document.getElementById('tReqFrom')) return;
   let reqEl=document.getElementById('transferRequests'); if(!reqEl) return;
@@ -195,7 +202,6 @@ function ensureRequestFilterUI(){
   let div=document.createElement('div'); div.id='requestFilterBox';
   div.innerHTML=`<div style="background:#f8fafc;border:1px solid #e2e8f0;padding:10px;border-radius:10px;margin:10px 0"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label style="font-size:12px">From Date<br><input type="date" id="tReqFrom" onchange="renderTransferSection()" style="padding:7px"></label><label style="font-size:12px">To Date<br><input type="date" id="tReqTo" onchange="renderTransferSection()" style="padding:7px"></label><label style="font-size:12px">🔍 Search Item<br><input type="text" id="tReqSearch" placeholder="Type item name..." oninput="renderTransferSection()" style="padding:7px;width:170px"></label><label style="font-size:12px">From Location<br><select id="tReqFromLoc" onchange="renderTransferSection()" style="padding:7px"><option value="">All From</option>${stores}</select></label><label style="font-size:12px">To Location<br><select id="tReqToLoc" onchange="renderTransferSection()" style="padding:7px"><option value="">All To</option>${stores}</select></label><label style="font-size:12px">Status<br><select id="tReqStatus" onchange="renderTransferSection()" style="padding:7px"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option></select></label><button onclick="filterRequests()" style="background:#2563eb;color:#fff;border:none;padding:8px 14px;border-radius:6px">🔍 Filter</button><button onclick="clearRequestFilter()" style="background:#fff;border:1px solid #999;padding:8px 14px;border-radius:6px">Clear</button><button onclick="printRequestList()" style="background:#111827;color:#fff;border:none;padding:8px 14px;border-radius:6px">🖨️ Print List</button></div><div id="requestCount" style="margin-top:8px;font-size:13px"></div></div>`;
   reqEl.parentNode.insertBefore(div, reqEl);
-  // DEFAULT = TODAY, unless user already chose a date (kept in window._reqFrom/_reqTo)
   if(window._reqFrom===undefined) window._reqFrom=todayISO();
   if(window._reqTo===undefined) window._reqTo=todayISO();
   document.getElementById('tReqFrom').value=window._reqFrom;
@@ -207,7 +213,6 @@ function ensureRequestFilterUI(){
 }
 function getFilteredRequests(){
   let all=(DB.transfers||[]).filter(t=>t.status!=='DISPATCHED' && t.status!=='RECEIVED');
-  // If no date chosen yet, default to TODAY - do not show All
   let from=document.getElementById('tReqFrom')?.value || window._reqFrom || todayISO();
   let to=document.getElementById('tReqTo')?.value || window._reqTo || todayISO();
   let search=(document.getElementById('tReqSearch')?.value || window._reqSearch || '').toLowerCase().trim();
@@ -382,6 +387,8 @@ function removeTransferLine(i){ window._transferLines.splice(i,1); renderTransfe
 function addTransferLine(){
   if(!canTransfer('request_transfer')) return alert('⛔ No Request Transfer permission.');
   let f=document.getElementById('tFrom'), it=document.getElementById('tItem'), q=document.getElementById('tQty');
+  let _chkF=invCheckStoreActive(f.value); if(!_chkF.ok) return alert(_chkF.msg);
+  let _chkT=invCheckStoreActive(document.getElementById('tTo').value); if(!_chkT.ok) return alert(_chkT.msg);
   let idx=+it.value; let item=DB.items[idx]; if(!item) return alert('Select an item');
   let qty=+q.value||0; if(qty<=0) return alert('Enter Qty');
   let st=(item.stock&&item.stock[f.value])||0;
@@ -395,6 +402,8 @@ function submitTransferRequest(){
   let f=document.getElementById('tFrom'), t=document.getElementById('tTo');
   if(!window._transferLines || !window._transferLines.length) return alert('Add at least 1 item first');
   if(f.value===t.value) return alert('From and To cannot be same');
+  let _chkF2=invCheckStoreActive(f.value); if(!_chkF2.ok) return alert(_chkF2.msg);
+  let _chkT2=invCheckStoreActive(t.value); if(!_chkT2.ok) return alert(_chkT2.msg);
   if(!DB.transfers) DB.transfers=[];
   let picked=document.getElementById('tReqDate')?.value || todayISO();
   let reqDate=new Date(picked+'T12:00:00');
@@ -406,7 +415,10 @@ function submitTransferRequest(){
 }
 function approveTransfer(i){
   if(!canTransfer('approve_transfer')) return alert('⛔ Only Approve permission.');
-  let tr=DB.transfers[i]; tr.status='APPROVED'; tr.approvedBy=me?me.u:'';
+  let tr=DB.transfers[i];
+  let _chkA=invCheckStoreActive(tr.from); if(!_chkA.ok) return alert(_chkA.msg);
+  let _chkB=invCheckStoreActive(tr.to); if(!_chkB.ok) return alert(_chkB.msg);
+  tr.status='APPROVED'; tr.approvedBy=me?me.u:'';
   if(typeof audit==='function') audit('TRANSFER APPROVED', tr.no);
   if(typeof save==='function') save(); renderTransferSection(); alert('✅ Approved: '+tr.no);
 }
@@ -432,6 +444,8 @@ function editTransfer(i){
 function dispatchTransfer(i){
   if(!canTransfer('dispatch')) return alert('⛔ Only Dispatch permission.');
   let tr=DB.transfers[i];
+  let _chkD1=invCheckStoreActive(tr.from); if(!_chkD1.ok) return alert(_chkD1.msg);
+  let _chkD2=invCheckStoreActive(tr.to); if(!_chkD2.ok) return alert(_chkD2.msg);
   if(tr.status!=='APPROVED') return alert('Must Approve first. Current: '+tr.status);
   for(let x of tr.items){ let item=DB.items[x.idx]; let st=(item.stock&&item.stock[tr.from])||0; if(st < x.qty) return alert(`❌ Not enough ${x.name} in ${tr.from}: ${st}, needed ${x.qty}`); }
   if(!confirm(`DISPATCH ${tr.no}?\n${tr.from} → ${tr.to}\n${tr.items.map(x=>x.name+' x '+x.qty).join('\n')}`)) return;
@@ -447,6 +461,8 @@ function dispatchTransfer(i){
 function receiveTransfer(i){
   if(!canTransfer('receive')) return alert('⛔ No Receive permission.');
   let tr=DB.transfers[i];
+  let _chkR1=invCheckStoreActive(tr.from); if(!_chkR1.ok) return alert(_chkR1.msg);
+  let _chkR2=invCheckStoreActive(tr.to); if(!_chkR2.ok) return alert(_chkR2.msg);
   if(tr.status!=='DISPATCHED') return alert('Only DISPATCHED can be received. Current: '+tr.status);
   let note=prompt(`RECEIVE ${tr.no} at ${tr.to}?\n\n${tr.items.map(x=>x.name+' x '+x.qty).join('\n')}\n\nType note if shortage / damage, or leave blank:`, '');
   if(note===null) return;
@@ -466,36 +482,195 @@ function printTransfer(i, format){
 }
 
 // ---------- STOCK MOVEMENT LEDGER - CATEGORY + DEPARTMENT ----------
+// CHANGED ONLY HERE: Ledger now = Stock Added + Sale + Return + Transfer + Stock Take
+function mvDateISO(v){
+  if(!v) return '';
+  let s=String(v).trim();
+  let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[1]+'-'+m[2]+'-'+m[3];
+  let dm=s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if(dm){ let a=+dm[1], b=+dm[2]; let dd,mm; if(a>12){ dd=a; mm=b; } else if(b>12){ dd=b; mm=a; } else { dd=a; mm=b; } return dm[3]+'-'+String(mm).padStart(2,'0')+'-'+String(dd).padStart(2,'0'); }
+  let d=new Date(s);
+  if(!isNaN(d)) return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  return '';
+}
+function mvFindItemIdx(x){
+  if(!x) return -1;
+  if(x.idx!==undefined && x.idx!==null && DB.items[+x.idx] && (!x.name || DB.items[+x.idx].name===x.name)) return +x.idx;
+  let name=String(x.name||x.item||'').toLowerCase().trim();
+  let bc=String(x.barcode||x.code||x.sku||'').toLowerCase().trim();
+  let found=(DB.items||[]).findIndex(it=>{
+    if(name && String(it.name||'').toLowerCase().trim()===name) return true;
+    if(bc && getItemBarcode(it).toLowerCase()===bc) return true;
+    return false;
+  });
+  return found;
+}
+function mvPassFilters(it, itemIdx, filt){
+  if(filt.cat!=='ALL' && getItemCat(it)!==filt.cat) return false;
+  if(filt.dept!=='ALL' && getItemDept(it)!==filt.dept) return false;
+  if(filt.itemIdx!=='ALL' && String(itemIdx)!==String(filt.itemIdx)) return false;
+  return true;
+}
+// FIX 1 ONLY - Movement order: Opening on top, then by Date + Time + Type
+function _mvTimeOf(r){ let m=String(r.date||'').match(/(\d{1,2}):(\d{2})/); return m?m[0]:'00:00'; }
+function _mvTypePri(r){
+  let t=String(r.type||'').toLowerCase();
+  if(t.includes('opening')||t.includes('open')) return 0;
+  if(t.includes('purchase')||t.includes('supplier')||t.includes('stock added')||t.includes('goods received')) return 1;
+  if(t.includes('transfer')) return 2;
+  if(t.includes('return')) return 3;
+  if(t.includes('sale')||t.includes('cash sale')) return 4;
+  if(t.includes('take')||t.includes('adjust')) return 5;
+  return 6;
+}
+function mvBuildAllRows(filt){
+  let rows=[];
+  let push=function(r){ if(r.dateISO) rows.push(r); };
+  // 0) DB.movements - REAL LOG FROM POS - Sale / Stock Added / etc.
+  (DB.movements||[]).forEach(mv=>{
+    let idx=mvFindItemIdx({name:mv.item||mv.name, barcode:mv.barcode});
+    let it=DB.items[idx]||{name:mv.item||mv.name,buy:0,cat:mv.cat||''};
+    if(!mvPassFilters(it, idx, filt)) return;
+    let loc=mv.store||mv.location||mv.loc||'';
+    if(filt.loc!=='ALL' && loc && loc!==filt.loc) return;
+    let d=mvDateISO(mv.date||mv.createdAt||'');
+    let typ=String(mv.type||'Movement');
+    let kind='sale';
+    if(/opening|open/i.test(typ)) kind='opening';
+    else if(/transfer/i.test(typ)) kind='transfer';
+    else if(/return/i.test(typ)) kind='return';
+    else if(/purchase|added|receive|stock in/i.test(typ)) kind='purchase';
+    else if(/take|adjust/i.test(typ)) kind='adjust';
+    push({id:'',date:mv.date||'',dateISO:d,type:typ,user:mv.user||mv.by||'',name:mv.type||'Movement',cat:getItemCat(it)||mv.cat||'',dept:getItemDept(it)||mv.dept||'',itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:+(mv.qty||0),loc:loc,comment:mv.comment||mv.type||'',kind:kind,sort:d+'|'+it.name+'|'+loc+'|3',fromMovement:true});
+  });
+  let hasMovementForSale=function(s, x){
+    return (DB.movements||[]).some(mv=>{
+      if(String(mv.item||mv.name||'').toLowerCase().trim()!==String(x.name||x.item||'').toLowerCase().trim()) return false;
+      if(+mv.qty!== -(+x.qty||1)) return false;
+      let md=mvDateISO(mv.date||''); let sd=mvDateISO(s.saleDate||s.date||'');
+      return !md || !sd || md===sd;
+    });
+  };
+  // 1) TRANSFERS
+  (DB.transfers||[]).forEach(tr=>{
+    if(!['DISPATCHED','RECEIVED'].includes(tr.status)) return;
+    let d = tr.dispatchedDateISO || getTransferDateISO(tr);
+    d=mvDateISO(d);
+    (tr.items||[]).forEach(x=>{
+      let idx=mvFindItemIdx(x); let it=DB.items[idx]||{name:x.name,buy:0,cat:''};
+      if(!mvPassFilters(it, idx, filt)) return;
+      if(filt.loc==='ALL'||filt.loc===tr.from) push({id:tr.no,date:tr.dispatchedDate||tr.date,dateISO:d,type:'Location Transfer-'+String(tr.no).slice(-5),user:tr.dispatchedBy||tr.by,name:'Transfer To: '+tr.to+'-'+String(tr.no).slice(-5),cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:- (+x.qty||0),loc:tr.from,comment:'Stock Transfers',kind:'transfer',sort:d+'|'+it.name+'|'+tr.from+'|1'});
+      if(filt.loc==='ALL'||filt.loc===tr.to) push({id:tr.no,date:tr.receivedDate||tr.dispatchedDate||tr.date,dateISO:mvDateISO(tr.receivedDateISO||d),type:'Location Transfer-'+String(tr.no).slice(-5),user:tr.receivedBy||tr.dispatchedBy||tr.by,name:'Transfer From: '+tr.from+'-'+String(tr.no).slice(-5),cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:+ (+x.qty||0),loc:tr.to,comment:'Stock Transfers',kind:'transfer',sort:mvDateISO(tr.receivedDateISO||d)+'|'+it.name+'|'+tr.to+'|2'});
+    });
+  });
+  // 2) SALES - Cash Sale = Stock OUT - SKIP IF ALREADY IN DB.movements TO AVOID DOUBLE
+  (DB.sales||[]).forEach(s=>{
+    let d=mvDateISO(s.saleDate||s.date||s.createdAt||s.timestamp||'');
+    let loc=s.store||s.location||s.storeName||'';
+    if(filt.loc!=='ALL' && loc && loc!==filt.loc) return;
+    let saleLoc = filt.loc!=='ALL' ? filt.loc : (loc||'');
+    (s.items||[]).forEach(x=>{
+      if(hasMovementForSale(s,x)) return;
+      let idx=mvFindItemIdx(x); let it=DB.items[idx]||{name:x.name||x.item,buy:0,cat:''};
+      if(!mvPassFilters(it, idx, filt)) return;
+      let q=+(x.qty||1);
+      push({id:String(s.no||s.receipt||s.receiptNo||''),date:s.saleDate||s.date||'',dateISO:d,type:'Cash Sale-'+String(s.no||'').slice(-5),user:s.cashier||s.user||s.username||'',name:'CASH SALE',cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:-q,loc:saleLoc,comment:'Cash Sale',kind:'sale',sort:d+'|'+it.name+'|'+saleLoc+'|3'});
+    });
+  });
+  // 3) SALES RETURNS - Stock IN
+  (DB.customerReturns||[]).forEach(r=>{
+    let d=mvDateISO(r.date||'');
+    let sale=null; try{ sale=cashFindSaleByReceipt ? cashFindSaleByReceipt(r.receipt) : null; }catch(e){ sale=null; }
+    let loc=r.store||(sale? (sale.store||sale.location||'') : '');
+    if(filt.loc!=='ALL' && loc && loc!==filt.loc) return;
+    let retLoc = filt.loc!=='ALL' ? filt.loc : (loc||'');
+    (r.lines||[]).forEach(x=>{
+      let idx=mvFindItemIdx(x); let it=DB.items[idx]||{name:x.name,buy:0,cat:''};
+      if(!mvPassFilters(it, idx, filt)) return;
+      push({id:'RET-'+(r.receipt||''),date:r.date||'',dateISO:d,type:'Sales Return-'+String(r.receipt||'').slice(-5),user:r.by||r.cashier||'',name:'SALES RETURN',cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:+(x.qty||1),loc:retLoc,comment:'Sales Return',kind:'return',sort:d+'|'+it.name+'|'+retLoc+'|4'});
+    });
+  });
+  // 4) PURCHASES / STOCK ADDED - Stock IN (any of these collections, if they exist)
+  let purchaseLists=[];
+  if(DB.purchases) purchaseLists.push({list:DB.purchases,label:'Purchase'});
+  if(DB.purchaseOrders) purchaseLists.push({list:DB.purchaseOrders,label:'Purchase'});
+  if(DB.goodsReceived) purchaseLists.push({list:DB.goodsReceived,label:'Goods Received'});
+  if(DB.stockIns) purchaseLists.push({list:DB.stockIns,label:'Stock Added'});
+  if(DB.receives) purchaseLists.push({list:DB.receives,label:'Stock Added'});
+  if(DB.supplierTransactions) purchaseLists.push({list:DB.supplierTransactions.filter(t=>t.type==='Invoice'||t.type==='Purchase'),label:'Supplier Invoice'});
+  if(DB.supTransactions) purchaseLists.push({list:DB.supTransactions.filter(t=>t.type==='Invoice'||t.type==='Purchase'),label:'Supplier Invoice'});
+  purchaseLists.forEach(pl=>{
+    (pl.list||[]).forEach(p=>{
+      let d=mvDateISO(p.date||p.purchaseDate||p.createdAt||p.timestamp||'');
+      let loc=p.store||p.location||p.storeName||'';
+      if(filt.loc!=='ALL' && loc && loc!==filt.loc) return;
+      let pLoc = filt.loc!=='ALL' ? filt.loc : (loc||'');
+      (p.items||p.lines||[]).forEach(x=>{
+        let idx=mvFindItemIdx(x); let it=DB.items[idx]||{name:x.name||x.item,buy:0,cat:''};
+        if(!mvPassFilters(it, idx, filt)) return;
+        push({id:String(p.no||p.ref||p.invoice||''),date:p.date||'',dateISO:d,type:pl.label+'-'+String(p.no||'').slice(-5),user:p.by||p.user||p.supplier||'',name:pl.label+' '+(p.supplier||''),cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:+(x.buy||x.cost||it.buy||0),price:getItemGrossInv(it),uom:'PCS',qty:+(x.qty||0),loc:pLoc,comment:pl.label,kind:'purchase',sort:d+'|'+it.name+'|'+pLoc+'|0'});
+      });
+    });
+  });
+  // 5) STOCK TAKES + ADJUSTMENTS - Balance updated to counted total
+  let adjLists=[];
+  if(DB.stockTakes) adjLists.push({list:DB.stockTakes,kind:'stocktake'});
+  if(DB.stockCounts) adjLists.push({list:DB.stockCounts,kind:'stocktake'});
+  if(DB.stockAdjustments) adjLists.push({list:DB.stockAdjustments,kind:'adjust'});
+  if(DB.adjustments) adjLists.push({list:DB.adjustments,kind:'adjust'});
+  adjLists.forEach(al=>{
+    (al.list||[]).forEach(a=>{
+      let d=mvDateISO(a.date||a.createdAt||a.timestamp||'');
+      let loc=a.store||a.location||a.storeName||'';
+      if(filt.loc!=='ALL' && loc && loc!==filt.loc) return;
+      let aLoc = filt.loc!=='ALL' ? filt.loc : (loc||'');
+      (a.items||a.lines||[]).forEach(x=>{
+        let idx=mvFindItemIdx(x); let it=DB.items[idx]||{name:x.name||x.item,buy:0,cat:''};
+        if(!mvPassFilters(it, idx, filt)) return;
+        let counted = x.counted!==undefined ? +x.counted : (x.newQty!==undefined ? +x.newQty : (x.stock!==undefined ? +x.stock : null));
+        if(counted!==null){
+          push({id:String(a.no||a.ref||''),date:a.date||'',dateISO:d,type:'Stock Take-'+String(a.no||'').slice(-5),user:a.by||a.user||'',name:'STOCK TAKE',cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:0,loc:aLoc,comment:'Stock Take - Counted: '+counted,kind:'stocktake',counted:counted,sort:d+'|'+it.name+'|'+aLoc+'|5'});
+        } else {
+          let delta = x.qtyChange!==undefined ? +x.qtyChange : (x.delta!==undefined ? +x.delta : (+x.qty||0));
+          if(delta) push({id:String(a.no||a.ref||''),date:a.date||'',dateISO:d,type:'Stock Adjustment',user:a.by||a.user||'',name:'STOCK ADJUSTMENT',cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:delta,loc:aLoc,comment:a.reason||'Stock Adjustment',kind:'adjust',sort:d+'|'+it.name+'|'+aLoc+'|5'});
+        }
+      });
+    });
+  });
+  // FIX 1 ONLY - was: rows.sort((a,b)=> a.sort.localeCompare(b.sort) || a.dateISO.localeCompare(b.dateISO));
+  rows.sort((a,b)=> a.dateISO.localeCompare(b.dateISO) || _mvTimeOf(a).localeCompare(_mvTimeOf(b)) || (_mvTypePri(a)-_mvTypePri(b)) || a.itemName.localeCompare(b.itemName));
+  return rows;
+}
 function ensureMovementUI(){
   if(document.getElementById('mvFrom')){
-    // Keep user's chosen dates - only set TODAY on first load
     let mf=document.getElementById('mvFrom'), mt=document.getElementById('mvTo');
     if(window._mvFrom===undefined && !mf.value){ window._mvFrom=todayISO(); mf.value=todayISO(); }
     if(window._mvTo===undefined && !mt.value){ window._mvTo=todayISO(); mt.value=todayISO(); }
     if(mf.value) window._mvFrom=mf.value;
     if(mt.value) window._mvTo=mt.value;
     let catEl=document.getElementById('mvCat');
-    if(catEl){
+    if(catEl && !catEl.dataset.mvFilled){
       let cur=catEl.value || window._mvCat || 'ALL';
       let cats=[...new Set((DB.items||[]).map(it=>getItemCat(it)).filter(Boolean))].sort();
       catEl.innerHTML=`<option value="ALL">All Categories</option>`+cats.map(c=>`<option value="${c}">${c}</option>`).join('');
       if([...catEl.options].some(o=>o.value===cur)) catEl.value=cur;
-      window._mvCat=catEl.value;
+      window._mvCat=catEl.value; catEl.dataset.mvFilled='1';
     }
     let deptEl=document.getElementById('mvDept');
-    if(deptEl){
+    if(deptEl && !deptEl.dataset.mvFilled){
       let cur=deptEl.value || window._mvDept || 'ALL';
       let depts=[...new Set((DB.items||[]).map(it=>getItemDept(it)).filter(Boolean))].sort();
       if(!depts.length && (DB.departments||DB.depts)) depts=[...(DB.departments||DB.depts)];
       deptEl.innerHTML=`<option value="ALL">All Departments</option>`+depts.map(d=>`<option value="${d}">${d}</option>`).join('');
       if([...deptEl.options].some(o=>o.value===cur)) deptEl.value=cur;
-      window._mvDept=deptEl.value;
+      window._mvDept=deptEl.value; deptEl.dataset.mvFilled='1';
     }
     let itemEl=document.getElementById('mvItem');
-    if(itemEl){
+    if(itemEl && !itemEl.dataset.mvFilled){
       let cur=itemEl.value || 'ALL';
       itemEl.innerHTML=`<option value="ALL">All Items</option>`+(DB.items||[]).map((it,i)=>`<option value="${i}">${it.name}</option>`).join('');
       if([...itemEl.options].some(o=>o.value===cur)) itemEl.value=cur;
+      itemEl.dataset.mvFilled='1';
     }
     return;
   }
@@ -504,10 +679,9 @@ function ensureMovementUI(){
   let cats=[...new Set((DB.items||[]).map(it=>getItemCat(it)).filter(Boolean))].sort();
   let depts=[...new Set((DB.items||[]).map(it=>getItemDept(it)).filter(Boolean))].sort();
   if(!depts.length && (DB.departments||DB.depts)) depts=[...(DB.departments||DB.depts)];
-  // DEFAULT = TODAY for Ledger - first creation only
   if(window._mvFrom===undefined) window._mvFrom=todayISO();
   if(window._mvTo===undefined) window._mvTo=todayISO();
-  div.innerHTML=`<div style="background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px;margin-top:16px"><b>📒 Stock Movement - Ledger</b><br><br><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label>From: <input type="date" id="mvFrom" value="${window._mvFrom}" onchange="renderStockMovement()"></label><label>To: <input type="date" id="mvTo" value="${window._mvTo}" onchange="renderStockMovement()"></label><label>Category: <select id="mvCat" onchange="renderStockMovement()" style="padding:7px;min-width:140px"><option value="ALL">All Categories</option>${cats.map(c=>`<option value="${c}">${c}</option>`).join('')}</select></label><label>Department: <select id="mvDept" onchange="renderStockMovement()" style="padding:7px;min-width:140px"><option value="ALL">All Departments</option>${depts.map(d=>`<option value="${d}">${d}</option>`).join('')}</select></label><label>Item: <select id="mvItem" onchange="renderStockMovement()" style="padding:7px;min-width:180px"><option value="ALL">All Items</option>${(DB.items||[]).map((it,i)=>`<option value="${i}">${it.name}</option>`).join('')}</select></label><label>Location: <select id="mvLoc" onchange="renderStockMovement()" style="padding:7px"><option value="ALL">All</option>${(DB.stores||[]).map(s=>`<option value="${s}">${s}</option>`).join('')}</select></label><button onclick="renderStockMovement()" style="background:#2563eb;color:#fff;border:none;padding:7px 14px;border-radius:6px">🔄 Refresh</button><button onclick="printStockMovement()" style="background:#111827;color:#fff;border:none;padding:7px 14px;border-radius:6px">🖨️ Print</button></div><div id="movementList" style="margin-top:12px;overflow:auto"></div></div>`;
+  div.innerHTML=`<div style="background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px;margin-top:16px"><b>📒 Stock Movement - Ledger</b><br><br><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label>From: <input type="date" id="mvFrom" value="${window._mvFrom}" onchange="window._mvUserAsked=false;renderStockMovement()"></label><label>To: <input type="date" id="mvTo" value="${window._mvTo}" onchange="window._mvUserAsked=false;renderStockMovement()"></label><label>Category: <select id="mvCat" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px;min-width:140px"><option value="ALL">All Categories</option>${cats.map(c=>`<option value="${c}">${c}</option>`).join('')}</select></label><label>Department: <select id="mvDept" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px;min-width:140px"><option value="ALL">All Departments</option>${depts.map(d=>`<option value="${d}">${d}</option>`).join('')}</select></label><label>Item: <select id="mvItem" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px;min-width:180px"><option value="ALL">All Items</option>${(DB.items||[]).map((it,i)=>`<option value="${i}">${it.name}</option>`).join('')}</select></label><label>Location: <select id="mvLoc" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px"><option value="ALL">All</option>${(DB.stores||[]).map(s=>`<option value="${s}">${s}</option>`).join('')}</select></label><button onclick="window._mvUserAsked=true;renderStockMovement()" style="background:#2563eb;color:#fff;border:none;padding:7px 14px;border-radius:6px">🔄 Refresh</button><button onclick="window._mvUserAsked=false;let e=document.getElementById('movementList');if(e)e.innerHTML='<p style=color:#999;padding:16px;text-align:center>Hidden - Choose filters and click Refresh to view again.</p>';" style="background:#fff;border:1px solid #999;padding:7px 14px;border-radius:6px">🙈 Hide</button><button onclick="printStockMovement()" style="background:#111827;color:#fff;border:none;padding:7px 14px;border-radius:6px">🖨️ Print</button></div><div id="movementList" style="margin-top:12px;overflow:auto"></div></div>`;
   box.parentNode.insertBefore(div, box.nextSibling);
 }
 function getMovementRows(){
@@ -519,24 +693,10 @@ function getMovementRows(){
   let cat=document.getElementById('mvCat')?.value||'ALL';
   let dept=document.getElementById('mvDept')?.value||'ALL';
   window._mvCat=cat; window._mvDept=dept;
-  let rows=[];
-  (DB.transfers||[]).forEach(tr=>{
-    if(!['DISPATCHED','RECEIVED'].includes(tr.status)) return;
-    let d = tr.dispatchedDateISO || getTransferDateISO(tr);
-    if(from && d<from) return;
-    if(to && d>to) return;
-    tr.items.forEach(x=>{
-      let it=DB.items[x.idx]||{name:x.name,buy:0,sell:0,cat:''};
-      let itemCat=getItemCat(it); let itemDept=getItemDept(it);
-      if(cat!=='ALL' && itemCat!==cat) return;
-      if(dept!=='ALL' && itemDept!==dept) return;
-      if(itemIdx!=='ALL' && String(x.idx)!==String(itemIdx)) return;
-      if(loc==='ALL'||loc===tr.from) rows.push({id:tr.no,date:tr.dispatchedDate||tr.date,dateISO:d,type:'Location Transfer-'+tr.no.slice(-5),user:tr.dispatchedBy||tr.by,name:'Transfer To: '+tr.to+'-'+tr.no.slice(-5),cat:itemCat,dept:itemDept,itemName:it.name,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:-x.qty,loc:tr.from,comment:'Stock Transfers',sort:itemCat+'|'+itemDept+'|'+it.name+'|'+tr.from+'|'+d+'-1'});
-      if(loc==='ALL'||loc===tr.to) rows.push({id:tr.no,date:tr.receivedDate||tr.dispatchedDate||tr.date,dateISO:tr.receivedDateISO||d,type:'Location Transfer-'+tr.no.slice(-5),user:tr.receivedBy||tr.dispatchedBy||tr.by,name:'Transfer From: '+tr.from+'-'+tr.no.slice(-5),cat:itemCat,dept:itemDept,itemName:it.name,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:+x.qty,loc:tr.to,comment:'Stock Transfers',sort:itemCat+'|'+itemDept+'|'+it.name+'|'+tr.to+'|'+(tr.receivedDateISO||d)+'-2'});
-    });
-  });
-  rows.sort((a,b)=>a.sort.localeCompare(b.sort));
-  return {rows, from, to, itemIdx, loc, cat, dept};
+  let filt={cat,dept,itemIdx,loc};
+  let allRows=mvBuildAllRows(filt);
+  let rows=allRows.filter(r=>{ if(from && r.dateISO<from) return false; if(to && r.dateISO>to) return false; return true; });
+  return {rows, allRows, from, to, itemIdx, loc, cat, dept};
 }
 function renderStockMovement(){
   if(!canViewInventoryStatus()){
@@ -545,25 +705,39 @@ function renderStockMovement(){
     return;
   }
   ensureMovementUI();
-  let {rows, from, to, loc, cat, dept}=getMovementRows();
+  // FIX 2 ONLY - Hide until you click Refresh
+  if(!window._mvUserAsked){
+    let el=document.getElementById('movementList'); if(el) el.innerHTML='<p style="color:#999;padding:16px;text-align:center">Choose From / To / Category / Department / Item / Location, then click <b>🔄 Refresh</b> to view movements.</p>';
+    return;
+  }
+  let {rows, allRows, from, to, loc, cat, dept}=getMovementRows();
   let el=document.getElementById('movementList'); if(!el) return;
   let html=`<table style="width:100%;border-collapse:collapse;font-size:13px;min-width:1100px"><thead><tr style="background:#f3f4f6"><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">ID</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Date</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Type</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">User</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Name</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Category</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Department</th><th style="text-align:right;padding:8px;border-bottom:2px solid #ddd">Cost</th><th style="text-align:right;padding:8px;border-bottom:2px solid #ddd">Price</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">UOM</th><th style="text-align:right;padding:8px;border-bottom:2px solid #ddd">Quantity</th><th style="text-align:right;padding:8px;border-bottom:2px solid #ddd">Balance</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Stock Location</th><th style="text-align:left;padding:8px;border-bottom:2px solid #ddd">Comments</th></tr></thead><tbody>`;
+  let shownOB=new Set(); let running={};
   let obByKey={};
-  (DB.transfers||[]).forEach(tr=>{
-    tr.items.forEach(x=>{
-      let it=DB.items[x.idx]; if(!it) return;
-      let itemCat=getItemCat(it); let itemDept=getItemDept(it);
-      [tr.from,tr.to].forEach(L=>{
-        let k=itemCat+'|'+itemDept+'|'+it.name+'|'+L;
-        if(obByKey[k]===undefined){
-          let cur=(it.stock&&it.stock[L])||0; let totalNet=0;
-          (DB.transfers||[]).forEach(t2=>{ if(!['DISPATCHED','RECEIVED'].includes(t2.status)) return; t2.items.forEach(y=>{ if(y.idx===x.idx){ if(t2.from===L) totalNet-=y.qty; if(t2.to===L) totalNet+=y.qty; } }); });
-          obByKey[k]=cur-totalNet;
-        }
-      });
+  let keys=new Set();
+  rows.forEach(r=>keys.add(r.cat+'|'+r.dept+'|'+r.itemName+'|'+r.loc));
+  allRows.forEach(r=>keys.add(r.cat+'|'+r.dept+'|'+r.itemName+'|'+r.loc));
+  keys.forEach(k=>{
+    let parts=k.split('|'); let itemName=parts[2]; let L=parts[3];
+    let it=(DB.items||[]).find(x=>x.name===itemName);
+    let cur=0;
+    if(it){
+      if(loc!=='ALL'){ cur=(it.stock&&it.stock[loc])||0; }
+      else if(L){ cur=(it.stock&&it.stock[L])||0; }
+      else { cur=Object.values(it.stock||{}).reduce((a,b)=>a+(+b||0),0); }
+    }
+    let totalAll=0, fromOnwards=0;
+    allRows.forEach(r=>{
+      let rk=r.cat+'|'+r.dept+'|'+r.itemName+'|'+r.loc;
+      if(rk!==k) return;
+      let effQty = r.kind==='stocktake' ? 0 : r.qty;
+      totalAll+=effQty;
+      if(from && r.dateISO>=from) fromOnwards+=effQty;
     });
+    obByKey[k]=cur - fromOnwards;
   });
-  let shownOB=new Set(); let running={}; let currentGroup='';
+  let currentGroup='';
   rows.forEach((r)=>{
     let grp=(r.cat||'No Category')+' | '+(r.dept||'No Department');
     if(grp!==currentGroup){ currentGroup=grp; html+=`<tr style="background:#eff6ff"><td colspan="14" style="padding:8px;font-weight:900;color:#1d4ed8">📁 CATEGORY: ${r.cat||'No Category'} &nbsp; | &nbsp; 🏢 DEPARTMENT: ${r.dept||'No Department'}</td></tr>`; }
@@ -572,9 +746,16 @@ function renderStockMovement(){
       shownOB.add(key); let ob=obByKey[key]||0; running[key]=ob;
       html+=`<tr><td style="padding:8px;border-bottom:1px solid #eee"></td><td style="padding:8px;border-bottom:1px solid #eee"></td><td style="padding:8px;border-bottom:1px solid #eee">Balance B/F</td><td style="padding:8px;border-bottom:1px solid #eee"></td><td style="padding:8px;border-bottom:1px solid #eee">${r.itemName}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.cat||'-'}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.dept||'-'}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">0.00</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">0.00</td><td style="padding:8px;border-bottom:1px solid #eee"></td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">0.00</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">${ob.toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.loc}</td><td style="padding:8px;border-bottom:1px solid #eee">SUM OF PRIOR MOV...</td></tr>`;
     }
-    running[key]=(running[key]||0)+r.qty; let bal=running[key];
-    let qtyStyle = r.qty<0 ? 'background:#fecaca;color:#991b1b;font-weight:800' : 'color:#065f46';
-    html+=`<tr><td style="padding:8px;border-bottom:1px solid #eee">${r.id.slice(-5)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.date}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.type}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.user}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.name}</td><td style="padding:8px;border-bottom:1px solid #eee"><b>${r.cat||'-'}</b></td><td style="padding:8px;border-bottom:1px solid #eee"><b>${r.dept||'-'}</b></td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">${(+r.cost).toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">${(+r.price).toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.uom}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right;${qtyStyle}">${r.qty.toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right;font-weight:700">${bal.toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.loc}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.comment}</td></tr>`;
+    let displayQty=r.qty;
+    let bal=0;
+    if(r.kind==='stocktake'){
+      displayQty = (r.counted||0) - (running[key]||0);
+      running[key]=r.counted||0; bal=running[key];
+    } else {
+      running[key]=(running[key]||0)+r.qty; bal=running[key];
+    }
+    let qtyStyle = displayQty<0 ? 'background:#fecaca;color:#991b1b;font-weight:800' : 'color:#065f46';
+    html+=`<tr><td style="padding:8px;border-bottom:1px solid #eee">${String(r.id||'').slice(-5)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.dateISO||r.date}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.type}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.user}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.name}</td><td style="padding:8px;border-bottom:1px solid #eee"><b>${r.cat||'-'}</b></td><td style="padding:8px;border-bottom:1px solid #eee"><b>${r.dept||'-'}</b></td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">${(+r.cost).toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right">${(+r.price).toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.uom}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right;${qtyStyle}">${displayQty.toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee;text-align:right;font-weight:700">${bal.toFixed(2)}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.loc}</td><td style="padding:8px;border-bottom:1px solid #eee">${r.comment}</td></tr>`;
   });
   if(!rows.length) html+=`<tr><td colspan="14" style="padding:16px;text-align:center;color:#999">No stock movements in this filter.</td></tr>`;
   html+=`</tbody></table><p style="font-size:12px;color:#888;margin-top:8px">Category: ${cat} | Department: ${dept} | From: ${from||'All'} To: ${to||'All'} | Location: ${loc} | Rows: ${rows.length}</p>`;
@@ -591,3 +772,13 @@ function printStockMovement(){
 
 // ---------- MAIN ----------
 function renderInventory(){ renderInvStatusByLocation(); renderTransferSection(); renderStockMovement(); }
+// FIX 2 ONLY - Auto-hide Movement when you leave Inventory page
+document.addEventListener('click', function(e){
+  let btn=e.target.closest && e.target.closest('button, a, [onclick]');
+  if(!btn) return;
+  if(btn.closest('#movementBox')) return;
+  let txt=(btn.innerText||btn.textContent||'').toLowerCase();
+  if(txt.includes('pos')||txt.includes('sales')||txt.includes('admin')||txt.includes('supplier')||txt.includes('customer')||txt.includes('report')||txt.includes('dashboard')||txt.includes('home')){
+    window._mvUserAsked=false;
+  }
+});

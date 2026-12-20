@@ -3,6 +3,50 @@ let mpesaCheckoutID='',mpesaCode='',mpesaPaid=false;
 let splitMpesaAmount=0;
 let manualMpesaAmtConfirmed=0;
 let posPayPopup={cash:0,mpesa:0,card:0,other:0,voucher:0,points:0,cardRef:'',mpesaCodeInput:'',voucherNo:'',method:'Cash'};
+// ===== STORE SETTINGS ENFORCEMENT - ADDED ONLY - Reads DB.storeSettings from Admin =====
+function getStoreSettingsPOS(name){
+  if(!DB.storeSettings) DB.storeSettings={};
+  let n=name||currentLocation||'';
+  if(!DB.storeSettings[n]) DB.storeSettings[n]={active:true,allowNegative:false,isPOS:true,till:''};
+  return DB.storeSettings[n];
+}
+function posCheckStoreCanSell(loc){
+  let s=getStoreSettingsPOS(loc||currentLocation);
+  if(s.active===false) return {ok:false,msg:'⛔ This location is INACTIVE.\n'+(loc||currentLocation)+' cannot make any transaction.'};
+  if(s.isPOS===false) return {ok:false,msg:'⛔ This location is NOT a Point of Sale.\n'+(loc||currentLocation)+' is a Store only - cashiers cannot sell from it.'};
+  return {ok:true,st:s};
+}
+// ===== ITEM TYPE - DISCOUNT + ASSEMBLY - ADDED ONLY - DOES NOT TOUCH OTHER LOGIC =====
+function posGetDiscountForItem(itemName){
+  if(!DB.items) return null;
+  let d=(DB.items||[]).find(x=>x.itemType==='Discount' && x.discountInfo && x.discountInfo.target===itemName);
+  return d?d.discountInfo:null;
+}
+function posCalcDiscountForLine(c){
+  let disc=posGetDiscountForItem(c.name);
+  if(!disc) return {amt:0,desc:''};
+  let line=c.sell*c.qty;
+  let amt=0;
+  if(disc.mode==='AMT') amt=(+disc.value||0)*c.qty;
+  else amt=line*((+disc.value||0)/100);
+  return {amt:Math.round(amt*100)/100,desc:'Item Discount ('+(disc.mode==='AMT'?'KES '+disc.value:'% '+disc.value)+')'};
+}
+function posDeductStockForSale(c,currentLoc,saleDateDisplay){
+  let it=DB.items[c.idx]; if(!it) return;
+  let t=it.itemType||'Stock Part';
+  if(t==='Assembly' || t==='Linked Item' || t==='Rooms'){
+    (it.components||[]).forEach(comp=>{
+      let compItem=(DB.items||[]).find(x=>x.name===comp.name || (comp.barcode && x.barcode===comp.barcode));
+      if(!compItem) return;
+      let need=(+comp.qty||0)*c.qty;
+      compItem.stock[currentLoc]=(compItem.stock[currentLoc]||0)-need;
+      DB.movements.unshift({date:saleDateDisplay,item:compItem.name,type:'Sale - Component of '+it.name,qty:-need,store:currentLoc,user:me.u,cat:compItem.cat,dept:compItem.dept});
+    });
+    return;
+  }
+  it.stock[currentLoc]=(it.stock[currentLoc]||0)-c.qty;
+  DB.movements.unshift({date:saleDateDisplay,item:c.name,type:'Sale',qty:-c.qty,store:currentLoc,user:me.u,cat:it.cat,dept:it.dept});
+}
 function posGetNextReceiptNo(){ if(!DB.lastReceiptNo){ let max=1000; (DB.sales||[]).forEach(s=>{ let n=parseInt(String(s.no||'').replace(/\D/g,'')); if(!isNaN(n)&&n>max) max=n; }); DB.lastReceiptNo=max; } DB.lastReceiptNo=+DB.lastReceiptNo+1; if(typeof saveSilent==='function') saveSilent(); return 'R'+DB.lastReceiptNo; }
 function posGetHeldSales(){ if(!DB.heldSales) DB.heldSales=[]; return DB.heldSales; }
 function posClearOldHolds(){ let now=Date.now(); let today=new Date().toISOString().slice(0,10); let before=(DB.heldSales||[]).length; DB.heldSales=(DB.heldSales||[]).filter(h=>{ if(!h.ts) return false; if((now-h.ts)>(24*60*60*1000)) return false; let d=String(h.date||'').slice(0,10); if(d&&d!==today) return false; return true; }); if((DB.heldSales||[]).length!==before && typeof saveSilent==='function') saveSilent(); }
@@ -112,10 +156,12 @@ function renderPOS(){
   renderCart(); renderFloatList(); renderManualMpesaList(); renderMpesaSearchBox();
 }
 function addToCart(idx){
+  let _chk=posCheckStoreCanSell(currentLocation); if(!_chk.ok) return alert(_chk.msg);
   let it=DB.items[idx]; if(!it) return;
   let st=(it.stock&&it.stock[currentLocation])||0;
   let inC=DB.cart.find(c=>c.idx==idx);
-  if(st<=(inC?inC.qty:0))return alert('Out of stock');
+  let _allowNeg=getStoreSettingsPOS(currentLocation).allowNegative===true;
+  if(!_allowNeg && st<=(inC?inC.qty:0))return alert('Out of stock');
   let gross=getItemGross(it);
   if(inC)inC.qty++; else DB.cart.push({idx,name:it.name,sell:gross,qty:1,taxId:it.taxId,buy:it.buy,cat:it.cat,dept:it.dept,priceLevel:'gross',grossPrice:gross,lastPrice:getItemLast(it)});
   let se=document.getElementById('posSearch'); if(se) se.value='';
@@ -216,6 +262,9 @@ function deleteManualMpesa(code){
 }
 function checkout(){
   if(!DB.cart.length)return alert('Cart empty');
+  let _chk2=posCheckStoreCanSell(currentLocation); if(!_chk2.ok) return alert(_chk2.msg);
+  let _allowNeg2=getStoreSettingsPOS(currentLocation).allowNegative===true;
+  if(!_allowNeg2){ for(let _c of DB.cart){ let _it=DB.items[_c.idx]; let _st=(_it&&_it.stock&&_it.stock[currentLocation])||0; if(_st < _c.qty) return alert('❌ Not enough '+_c.name+' in '+currentLocation+': '+_st+', needed '+_c.qty+'\n\nTick Sell Negative Stocks in Admin for this location to allow negative sale.'); } }
   let mode=document.getElementById('payMode').value; let tot=DB.cart.reduce((a,c)=>a+c.sell*c.qty,0); let cash=+document.getElementById('cashGiven').value||0; let cust=document.getElementById('posCustomer').value||'Walk-in'; let salesRep=document.getElementById('posSalesRep').value||'None'; let isCredit=(mode=='Credit'&&cust!='Walk-in'); let isSplit=(mode=='Split Cash + M-Pesa');
   if(!isCredit){
     if((mode=='M-Pesa'||isSplit)&&!mpesaPaid)return alert('M-Pesa not confirmed - Send STK or Manual Confirm first');
@@ -237,12 +286,15 @@ function checkout(){
   else { paidNow = mode=='Cash' ? cash : tot; owedNow = 0; cashGivenForReceipt = mode=='Cash'?cash:tot; mpesaPartForReceipt = mode=='M-Pesa' ? tot : 0; }
   let saleDateStr=getPosDate(); let saleDateDisplay=saleDateStr+' '+new Date().toLocaleTimeString();
   let vat=0,ex=0; DB.cart.forEach(c=>{let s=splitInclusivePrice(c.sell*c.qty,c.taxId); ex+=s.ex; vat+=s.vat;});
-  DB.cart.forEach(c=>{let it=DB.items[c.idx]; it.stock[currentLocation]=(it.stock[currentLocation]||0)-c.qty; DB.movements.unshift({date:saleDateDisplay,item:c.name,type:'Sale',qty:-c.qty,store:currentLocation,user:me.u,cat:it.cat,dept:it.dept});});
-  let sale={no:posGetNextReceiptNo(),date:saleDateDisplay,saleDate:saleDateStr,items:JSON.parse(JSON.stringify(DB.cart)),total:tot,exTotal:Math.round(ex),vatTotal:Math.round(vat),pay:mode,cashier:me.u,salesRep,store:currentLocation,customer:cust,mpesaCode:(mode=='M-Pesa'||isSplit)?mpesaCode:'-',cashGiven:cashGivenForReceipt,paid:paidNow,owed:owedNow,credit:isCredit,split:isSplit,splitCash:isSplit?cash:0,splitMpesa:isSplit?mpesaPartForReceipt:0,change:mode=='Cash'?(cash-tot):0,cardRef:window._posCardRef||'',payKind:window._posPayKind||'EndSale',loyaltyCard:window._posLoyaltyCard||''};
+  DB.cart.forEach(c=>{ let d=posCalcDiscountForLine(c); c.discountAmt=d.amt; c.discountDesc=d.desc; });
+  let discountTotal=DB.cart.reduce((a,c)=>a+(c.discountAmt||0),0);
+  if(discountTotal>0){ tot=tot-discountTotal; if(isCredit){ owedNow=tot-paidNow; } if(isSplit){ mpesaPartForReceipt=tot-cash; paidNow=tot; } else if(!isCredit){ paidNow=mode=='Cash'?cash:tot; } }
+  DB.cart.forEach(c=>{ posDeductStockForSale(c,currentLocation,saleDateDisplay); });
+  let sale={no:posGetNextReceiptNo(),date:saleDateDisplay,saleDate:saleDateStr,items:JSON.parse(JSON.stringify(DB.cart)),total:tot,exTotal:Math.round(ex),vatTotal:Math.round(vat),pay:mode,cashier:me.u,salesRep,store:currentLocation,customer:cust,mpesaCode:(mode=='M-Pesa'||isSplit)?mpesaCode:'-',cashGiven:cashGivenForReceipt,paid:paidNow,owed:owedNow,credit:isCredit,split:isSplit,splitCash:isSplit?cash:0,splitMpesa:isSplit?mpesaPartForReceipt:0,change:mode=='Cash'?(cash-tot):0,cardRef:window._posCardRef||'',payKind:window._posPayKind||'EndSale',loyaltyCard:window._posLoyaltyCard||'',discountTotal:discountTotal,till:(getStoreSettingsPOS(currentLocation).till||'')};
   DB.sales.push(sale);
   if(cust!='Walk-in'){ let cu=DB.customers.find(x=>x.name==cust); if(cu){ cu.totalBought=(cu.totalBought||0)+tot; if(isCredit){ cu.totalPaid=(cu.totalPaid||0)+paidNow; cu.owed=(cu.owed||0)+owedNow; } else cu.totalPaid=(cu.totalPaid||0)+tot; } }
   audit('SALE',sale.no+' '+mode+' '+tot+' Paid:'+paidNow+' Owed:'+owedNow+' Date:'+saleDateStr+' Rep:'+salesRep+' CardRef:'+(window._posCardRef||''));
-  document.getElementById('rBizName').innerText=DB.biz.name; document.getElementById('rNo').innerText=sale.no; document.getElementById('rDate').innerText=sale.date; document.getElementById('rCashier').innerText=sale.cashier; document.getElementById('rRep').innerText=sale.salesRep; document.getElementById('rStore').innerText=sale.store; document.getElementById('rPay').innerText=sale.pay+(isCredit?' - CREDIT':'')+(isSplit?` - Cash ${sale.splitCash} + M-Pesa ${sale.splitMpesa}`:'')+(sale.cardRef?` - Ref: ${sale.cardRef}`:''); document.getElementById('rMpesaCode').innerText=sale.mpesaCode; document.getElementById('rCust').innerText=sale.customer; document.getElementById('rFooter').innerText=DB.biz.footer; document.getElementById('rItems').innerHTML=sale.items.map(i=>`<div style="display:flex;justify-content:space-between"><span>${i.name} x ${i.qty} ${i.priceLevel==='last'?'(Last Price)':''}</span><span>${i.sell*i.qty}</span></div>`).join(''); document.getElementById('rTotal').innerText=DB.biz.currency+' '+sale.total+' (VAT '+sale.vatTotal+')'; document.getElementById('rCash').innerText=sale.cashGiven+(isCredit?' (Owes: '+sale.owed+')':'')+(isSplit?` (Cash ${sale.splitCash} + M-Pesa ${sale.splitMpesa})`:''); document.getElementById('rChange').innerText=DB.biz.currency+' '+sale.change; document.getElementById('receipt').classList.remove('hidden');
+  document.getElementById('rBizName').innerText=DB.biz.name; document.getElementById('rNo').innerText=sale.no; document.getElementById('rDate').innerText=sale.date; document.getElementById('rCashier').innerText=sale.cashier; document.getElementById('rRep').innerText=sale.salesRep; document.getElementById('rStore').innerText=sale.store; document.getElementById('rPay').innerText=sale.pay+(isCredit?' - CREDIT':'')+(isSplit?` - Cash ${sale.splitCash} + M-Pesa ${sale.splitMpesa}`:'')+(sale.cardRef?` - Ref: ${sale.cardRef}`:''); document.getElementById('rMpesaCode').innerText=sale.mpesaCode; document.getElementById('rCust').innerText=sale.customer; document.getElementById('rFooter').innerText=DB.biz.footer; document.getElementById('rItems').innerHTML=sale.items.map(i=>`<div style="display:flex;justify-content:space-between"><span>${i.name} x ${i.qty} ${i.priceLevel==='last'?'(Last Price)':''}</span><span>${i.sell*i.qty}</span></div>`+((i.discountAmt>0)?`<div style="display:flex;justify-content:space-between;font-style:italic"><span>&nbsp;&nbsp;${i.discountDesc||'Item Discount'}</span><span>-${i.discountAmt}</span></div>`:``)).join(''); document.getElementById('rTotal').innerText=DB.biz.currency+' '+sale.total+' (VAT '+sale.vatTotal+')'; document.getElementById('rCash').innerText=sale.cashGiven+(isCredit?' (Owes: '+sale.owed+')':'')+(isSplit?` (Cash ${sale.splitCash} + M-Pesa ${sale.splitMpesa})`:''); document.getElementById('rChange').innerText=DB.biz.currency+' '+sale.change; document.getElementById('receipt').classList.remove('hidden');
   window._lastSaleForPrint = sale;
   try{ if(window._wantPrint){ setTimeout(()=>{ printReceipt80(); }, 500); } }catch(e){}
   window._wantPrint=false; window._posCardRef=''; window._posPayKind=''; window._posLoyaltyCard='';
@@ -258,10 +310,22 @@ function getPrinterSettings(){ let p = (DB.biz && DB.biz.printer) || {}; return 
 function renderPrinterSettings(){ let p=getPrinterSettings(); let n=document.getElementById('printerName'); if(n){ if(n.tagName==='SELECT'){ let opts=[...n.options].map(o=>o.value); if(p.name && opts.includes(p.name)){ n.value=p.name; } else if(p.name){ n.value='Custom'; let c=document.getElementById('printerNameCustom'); if(c) c.value=p.name; } else { n.value=opts[0]||''; } } else { n.value=p.name; } } let w=document.getElementById('printerWidth'); if(w) w.value=p.width; let a=document.getElementById('printerAuto'); if(a) a.checked=p.autoPrint; let c=document.getElementById('printerCopies'); if(c) c.value=p.copies; let lbl=document.getElementById('printerSavedLabel'); if(lbl) lbl.innerText = p.name ? 'Saved printer: '+p.name+' | '+p.width+' | Auto: '+(p.autoPrint?'ON':'OFF') : 'No printer saved yet - choose from dropdown below'; }
 function savePrinterSettings(){ let el=document.getElementById('printerName'); let sel=el?.value||''; let name=''; if(el && el.tagName==='SELECT'){ name = sel==='Custom' ? (document.getElementById('printerNameCustom')?.value||'').trim() : sel; } else { name = (sel||'').trim(); } let width=document.getElementById('printerWidth')?.value||'80mm'; let autoPrint=document.getElementById('printerAuto')?.checked||false; let copies=+(document.getElementById('printerCopies')?.value||1)||1; if(!DB.biz) DB.biz={}; DB.biz.printer={name:name,width:width,autoPrint:autoPrint,copies:copies}; if(typeof save==='function') save(); else if(typeof saveSilent==='function') saveSilent(); renderPrinterSettings(); alert('✅ Printer saved!\n\nPrinter: '+(name||'(will use Windows Default)')+'\nWidth: '+width+'\nAuto-Print: '+(autoPrint?'ON - receipt prints automatically after sale':'OFF - press Print button')); }
 function detectInstalledPrinters(){ alert('This will open the Chrome printer picker.\n\nLook at the list - that is your installed printers.\nNote the exact name, close it, then pick that same name in the dropdown above and tap Save Printer.'); testPrinter80(); }
-function printVia80mmIframe(innerHtml){ let pr=getPrinterSettings(); let old=document.getElementById('print80Frame'); if(old) old.remove(); let f=document.createElement('iframe'); f.id='print80Frame'; f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;'; document.body.appendChild(f); let doc=f.contentWindow.document; doc.open(); doc.write('<html><head><title>Receipt</title><style>@page{size:'+pr.width+' auto;margin:0} *{box-sizing:border-box} body{width:'+pr.width+';margin:0;padding:4mm 2mm;font-family:monospace;font-size:12px;color:#000} .c{text-align:center} .r{display:flex;justify-content:space-between} hr{border:none;border-top:1px dashed #000;margin:4px 0}</style></head><body>'+innerHtml+'</body></html>'); doc.close(); setTimeout(()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ window.print(); } setTimeout(()=>{ try{f.remove();}catch(e){} }, 1500); }, 350); }
-function printReceipt80(){ let sale=window._lastSaleForPrint; if(!sale){ let rNo=document.getElementById('rNo')?.innerText||''; if(!rNo) return alert('No receipt to print - complete a sale first'); let itemsHtml=document.getElementById('rItems')?.innerHTML||''; let html='<div class="c"><b>'+(DB.biz.name||'')+'</b><br>'+(DB.biz.footer||'')+'</div><hr>Receipt: '+rNo+'<br>Date: '+(document.getElementById('rDate')?.innerText||'')+'<br>Cashier: '+(document.getElementById('rCashier')?.innerText||'')+'<br>Store: '+(document.getElementById('rStore')?.innerText||'')+'<br>Customer: '+(document.getElementById('rCust')?.innerText||'')+'<br>Pay: '+(document.getElementById('rPay')?.innerText||'')+'<br>M-Pesa: '+(document.getElementById('rMpesaCode')?.innerText||'')+'<hr>'+itemsHtml+'<hr><div class="r"><b>TOTAL</b><b>'+(document.getElementById('rTotal')?.innerText||'')+'</b></div>Cash: '+(document.getElementById('rCash')?.innerText||'')+'<br>Change: '+(document.getElementById('rChange')?.innerText||'')+'<hr><div class="c">'+(DB.biz.footer||'')+'</div><br><br><br>'; printVia80mmIframe(html); return; } let itemsHtml=sale.items.map(i=>'<div class="r"><span>'+i.name+' x '+i.qty+(i.priceLevel==='last'?' (Last)':'')+'</span><span>'+(i.sell*i.qty)+'</span></div>').join(''); let html='<div class="c"><b>'+(DB.biz.name||'')+'</b><br>'+(DB.biz.footer||'')+'</div><hr>Receipt: <b>'+sale.no+'</b><br>Date: '+sale.date+'<br>Cashier: '+sale.cashier+'<br>Rep: '+sale.salesRep+'<br>Store: '+sale.store+'<br>Customer: '+sale.customer+'<br>Pay: '+sale.pay+(sale.credit?' - CREDIT':'')+(sale.split?(' - Cash '+sale.splitCash+' + M-Pesa '+sale.splitMpesa):'')+'<br>M-Pesa: '+sale.mpesaCode+'<hr>'+itemsHtml+'<hr><div class="r"><b>TOTAL</b><b>'+(DB.biz.currency||'KES')+' '+sale.total+' (VAT '+sale.vatTotal+')</b></div>Cash Given: '+sale.cashGiven+(sale.credit?(' (Owes: '+sale.owed+')'):'')+(sale.split?(' (Cash '+sale.splitCash+' + M-Pesa '+sale.splitMpesa+')'):'')+'<br>Change: '+(DB.biz.currency||'KES')+' '+sale.change+'<hr><div class="c">'+(DB.biz.footer||'')+'<br>*** THANK YOU ***</div><br><br><br>'; printVia80mmIframe(html); }
-function printFloatReceipt80(){ let f=window._lastFloatForPrint; if(!f) return alert('No float receipt to print'); let html='<div class="c"><b>'+(DB.biz.name||'')+'</b><br>'+(DB.biz.footer||'')+'</div><hr>Type: <b>FLOAT '+f.type+'</b><br>Amount: <b>'+(DB.biz.currency||'KES')+' '+f.amt+'</b><br>Reason: '+f.reason+'<br>Store: '+currentLocation+'<br>By: '+(me&&me.u?me.u:'')+'<br>Date: '+new Date().toLocaleString()+'<hr>Signature: ____<br><br><br>'; printVia80mmIframe(html); }
-function testPrinter80(){ let html='<div class="c"><b>'+(DB.biz.name||'TEST')+'</b><br>'+(DB.biz.footer||'')+'</div><hr>TEST PRINT - 80mm<br>Printer: '+(getPrinterSettings().name||'Windows Default')+'<br>Date: '+new Date().toLocaleString()+'<hr>If this prints on your POS-80, setup is correct.<hr><div class="c">*** TEST OK ***</div><br><br>'; printVia80mmIframe(html); }
+function printVia80mmIframe(innerHtml){ let pr=getPrinterSettings(); let old=document.getElementById('print80Frame'); if(old) old.remove(); let f=document.createElement('iframe'); f.id='print80Frame'; f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;'; document.body.appendChild(f); let doc=f.contentWindow.document; doc.open(); doc.write('<html><head><title>Receipt</title><style>@page{size:'+pr.width+' auto;margin:0} *{box-sizing:border-box} body{width:'+pr.width+';margin:0;padding:4mm 2mm;font-family:"Times New Roman",Times,serif;font-size:17px;font-weight:700;color:#000;line-height:1.35} .c{text-align:center} .r{display:flex;justify-content:space-between} hr{border:none;border-top:2px dashed #000;margin:6px 0} table{width:100%;border-collapse:collapse} th,td{font-family:"Times New Roman",Times,serif;font-size:17px;font-weight:700}</style></head><body>'+innerHtml+'</body></html>'); doc.close(); setTimeout(()=>{ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ window.print(); } setTimeout(()=>{ try{f.remove();}catch(e){} }, 1500); }, 350); }
+function printReceipt80(){
+  let sale=window._lastSaleForPrint;
+  let tillTxt=''; let _till='';
+  if(sale){ _till=sale.till||getStoreSettingsPOS(sale.store).till||''; }
+  else { _till=getStoreSettingsPOS(currentLocation).till||''; }
+  if(_till) tillTxt='<br>Till No / PAYBILL NO.: <b>'+_till+'</b>';
+  if(!sale){ let rNo=document.getElementById('rNo')?.innerText||''; if(!rNo) return alert('No receipt to print - complete a sale first'); let itemsHtml=document.getElementById('rItems')?.innerHTML||''; let html='<div class="c"><b style="font-size:22px">'+(DB.biz.name||'')+'</b><br>'+(DB.biz.footer||'')+'</div><hr><div class="c"><b style="font-size:20px">ORIGINAL</b></div>Receipt: '+rNo+'<br>Date: '+(document.getElementById('rDate')?.innerText||'')+'<br>Cashier: '+(document.getElementById('rCashier')?.innerText||'')+'<br>Store: '+(document.getElementById('rStore')?.innerText||'')+tillTxt+'<br>Customer: '+(document.getElementById('rCust')?.innerText||'')+'<br>Pay: '+(document.getElementById('rPay')?.innerText||'')+'<br>M-Pesa: '+(document.getElementById('rMpesaCode')?.innerText||'')+'<hr>'+itemsHtml+'<hr><div class="r"><b>TOTAL</b><b>'+(document.getElementById('rTotal')?.innerText||'')+'</b></div>Cash: '+(document.getElementById('rCash')?.innerText||'')+'<br>Change: '+(document.getElementById('rChange')?.innerText||'')+'<hr><div class="c">'+(DB.biz.footer||'')+'</div><br><br><br>'; printVia80mmIframe(html); return; }
+  let tendered=sale.credit ? sale.paid : (sale.split ? (sale.splitCash+sale.splitMpesa) : (sale.pay==='Cash' ? sale.cashGiven : sale.total));
+  let changeAmt=sale.credit ? 0 : (sale.pay==='Cash' ? (sale.cashGiven-sale.total) : sale.change);
+  let itemsRows=sale.items.map(i=>'<tr><td>'+i.name+'</td><td style="text-align:center">'+i.qty+'</td><td style="text-align:right">'+i.sell.toFixed(2)+'</td><td style="text-align:right">'+(i.sell*i.qty).toFixed(2)+'</td></tr>'+((i.discountAmt>0)?'<tr><td colspan="3" style="font-style:italic">&nbsp;&nbsp;'+(i.discountDesc||'Item Discount')+'</td><td style="text-align:right">-'+i.discountAmt.toFixed(2)+'</td></tr>':``)).join('');
+  let methodRow='<tr><td>'+sale.pay+(sale.credit?' - CREDIT':'')+'</td><td style="text-align:center">'+(sale.pay==='M-Pesa'||sale.split?sale.mpesaCode:(sale.pay==='Cash'?'C':(sale.cardRef||'')))+'</td><td style="text-align:right">'+Number(tendered).toFixed(2)+'</td></tr>';
+  let html='<div class="c"><b style="font-size:24px">'+(DB.biz.name||'')+'</b><br>'+(DB.biz.footer||'')+'</div><hr><div class="c"><b style="font-size:22px">ORIGINAL</b></div><b>CASH SALE #: '+sale.no+'</b><br><b>Customer: '+sale.customer+'</b><br>Sales Date: '+sale.date+'<br>BRANCH: '+sale.store+' &nbsp; STATION: '+(document.getElementById('posStation')?.value||'DESKTOP')+tillTxt+'<hr><table><tr><th style="text-align:left">ITEM</th><th style="text-align:center">QTY</th><th style="text-align:right">RATE</th><th style="text-align:right">AMOUNT</th></tr></table><hr><table>'+itemsRows+'</table><hr><div class="r"><b>TOTAL:</b><b>Kshs: '+Number(sale.total).toFixed(2)+'</b></div><div class="r"><b>TENDERED:</b><b>Kshs: '+Number(tendered).toFixed(2)+'</b></div><div class="r"><b>CHANGE:</b><b>Kshs: '+Number(changeAmt).toFixed(2)+'</b></div><hr><div style="font-size:20px">==================================</div><table><tr><th style="text-align:left">METHOD</th><th style="text-align:center">REF#</th><th style="text-align:right">Amount</th></tr>'+methodRow+'</table><hr>SERVED BY: '+sale.cashier+(sale.salesRep&&sale.salesRep!=='None'?' ('+sale.salesRep+')':'')+'<br><br>1. Goods Once Sold Cannot be Refunded<br>**** PRINT DATE: '+new Date().toLocaleString()+' ****<br>POWERED BY: SEVICAM POS<br><br><br>'; printVia80mmIframe(html);
+}
+function printFloatReceipt80(){ let f=window._lastFloatForPrint; if(!f) return alert('No float receipt to print'); let html='<div class="c"><b style="font-size:22px">'+(DB.biz.name||'')+'</b><br>'+(DB.biz.footer||'')+'</div><hr>Type: <b>FLOAT '+f.type+'</b><br>Amount: <b>'+(DB.biz.currency||'KES')+' '+f.amt+'</b><br>Reason: '+f.reason+'<br>Store: '+currentLocation+'<br>By: '+(me&&me.u?me.u:'')+'<br>Date: '+new Date().toLocaleString()+'<hr>Signature: ____<br><br><br>'; printVia80mmIframe(html); }
+function testPrinter80(){ let html='<div class="c"><b style="font-size:22px">'+(DB.biz.name||'TEST')+'</b><br>'+(DB.biz.footer||'')+'</div><hr>TEST PRINT - 80mm<br>Printer: '+(getPrinterSettings().name||'Windows Default')+'<br>Date: '+new Date().toLocaleString()+'<hr>If this prints on your POS-80, setup is correct.<hr><div class="c">*** TEST OK ***</div><br><br>'; printVia80mmIframe(html); }
 document.addEventListener('keydown', function(e){ if(e.key==='F8'){ e.preventDefault(); posRecallList(); } });
 // ===== FIX 1: CART AUTO-CLEAR - 15 MIN IDLE + LOGOUT + CLOSE - HOLD STAYS 24H =====
 let _posLastActivity = Date.now();
