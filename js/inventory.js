@@ -825,13 +825,19 @@ function printStockMovement(){
 
 // ---------- MAIN ----------
 function renderInventory(){ renderInvStatusByLocation(); renderTransferSection(); renderStockMovement(); }
-// FIX 2 ONLY - Auto-hide Movement when you leave Inventory page
+// FIX 2 ONLY - Auto-hide Movement + Inventory Status when you leave Inventory page
 document.addEventListener('click', function(e){
   let btn=e.target.closest && e.target.closest('button, a, [onclick]');
   if(!btn) return;
   if(btn.closest('#movementBox')) return;
+  if(btn.closest('#invStatusReport')) return;
   let txt=(btn.innerText||btn.textContent||'').toLowerCase();
-  if(txt.includes('pos')||txt.includes('sales')||txt.includes('admin')||txt.includes('supplier')||txt.includes('customer')||txt.includes('report')||txt.includes('dashboard')||txt.includes('home')){
+  if(txt.includes('pos')||txt.includes('sales')||txt.includes('admin')||txt.includes('supplier')||txt.includes('customer')||txt.includes('report')||txt.includes('dashboard')||txt.includes('home')||txt.includes('expense')||txt.includes('cash')||txt.includes('bank')||txt.includes('setting')){
     window._mvUserAsked=false;
+    let sel=document.getElementById('invStatusLocation');
+    let box=document.getElementById('invStatusReport');
+    if(sel) sel.value='';
+    if(box) box.innerHTML='<p style="color:#999;padding:12px">Choose a location above to see its stock report.</p>';
+    window._lastInvReport=null;
   }
 });
