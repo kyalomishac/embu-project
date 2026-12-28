@@ -480,9 +480,8 @@ function printTransfer(i, format){
   }
   w.document.close();
 }
-
 // ---------- STOCK MOVEMENT LEDGER - CATEGORY + DEPARTMENT ----------
-// CHANGED ONLY HERE: Ledger now = Stock Added + Sale + Return + Transfer + Stock Take
+// CHANGED ONLY HERE: Ledger now = Stock Added + Sale + Return + Transfer + Stock Take + Supplier Invoice
 function mvDateISO(v){
   if(!v) return '';
   let s=String(v).trim();
@@ -590,8 +589,9 @@ function mvBuildAllRows(filt){
       push({id:'RET-'+(r.receipt||''),date:r.date||'',dateISO:d,type:'Sales Return-'+String(r.receipt||'').slice(-5),user:r.by||r.cashier||'',name:'SALES RETURN',cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:it.buy||0,price:getItemGrossInv(it),uom:'PCS',qty:+(x.qty||1),loc:retLoc,comment:'Sales Return',kind:'return',sort:d+'|'+it.name+'|'+retLoc+'|4'});
     });
   });
-  // 4) PURCHASES / STOCK ADDED - Stock IN (any of these collections, if they exist)
+  // 4) PURCHASES / STOCK ADDED / SUPPLIER INVOICE - Stock IN
   let purchaseLists=[];
+  if(DB.supplierBills) purchaseLists.push({list:DB.supplierBills,label:'Supplier Invoice'});
   if(DB.purchases) purchaseLists.push({list:DB.purchases,label:'Purchase'});
   if(DB.purchaseOrders) purchaseLists.push({list:DB.purchaseOrders,label:'Purchase'});
   if(DB.goodsReceived) purchaseLists.push({list:DB.goodsReceived,label:'Goods Received'});
@@ -608,7 +608,7 @@ function mvBuildAllRows(filt){
       (p.items||p.lines||[]).forEach(x=>{
         let idx=mvFindItemIdx(x); let it=DB.items[idx]||{name:x.name||x.item,buy:0,cat:''};
         if(!mvPassFilters(it, idx, filt)) return;
-        push({id:String(p.no||p.ref||p.invoice||''),date:p.date||'',dateISO:d,type:pl.label+'-'+String(p.no||'').slice(-5),user:p.by||p.user||p.supplier||'',name:pl.label+' '+(p.supplier||''),cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:+(x.buy||x.cost||it.buy||0),price:getItemGrossInv(it),uom:'PCS',qty:+(x.qty||0),loc:pLoc,comment:pl.label,kind:'purchase',sort:d+'|'+it.name+'|'+pLoc+'|0'});
+        push({id:String(p.no||p.ref||p.invoice||''),date:p.date||'',dateISO:d,type:pl.label+'-'+String(p.no||p.ref||p.invoice||'').slice(-5),user:p.by||p.user||p.supplier||'',name:pl.label+' '+(p.supplier||''),cat:getItemCat(it),dept:getItemDept(it),itemName:it.name,itemIdx:idx,cost:+(x.buy||x.cost||it.buy||0),price:getItemGrossInv(it),uom:'PCS',qty:+(x.qty||0),loc:pLoc,comment:pl.label,kind:'purchase',sort:d+'|'+it.name+'|'+pLoc+'|0'});
       });
     });
   });
@@ -637,7 +637,6 @@ function mvBuildAllRows(filt){
       });
     });
   });
-  // FIX 1 ONLY - was: rows.sort((a,b)=> a.sort.localeCompare(b.sort) || a.dateISO.localeCompare(b.dateISO));
   rows.sort((a,b)=> a.dateISO.localeCompare(b.dateISO) || _mvTimeOf(a).localeCompare(_mvTimeOf(b)) || (_mvTypePri(a)-_mvTypePri(b)) || a.itemName.localeCompare(b.itemName));
   return rows;
 }
@@ -758,7 +757,6 @@ function renderStockMovement(){
     return;
   }
   ensureMovementUI();
-  // FIX 2 ONLY - Hide until you click Refresh
   if(!window._mvUserAsked){
     let el=document.getElementById('movementList'); if(el) el.innerHTML='<p style="color:#999;padding:16px;text-align:center">Choose From / To / Category / Department / Item / Location, then click <b>🔄 Refresh</b> to view movements.</p>';
     return;
