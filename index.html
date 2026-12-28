@@ -217,6 +217,7 @@
 </div>
 <!-- ===== POS - STEP 1 ONLY CHANGED HERE ===== -->
 <div id="page-pos" class="page hidden">
+<div id="configBanner" class="hidden" style="background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:12px;font-weight:700;text-align:center;padding:6px;border-radius:6px;margin-bottom:8px"></div>
 <div class="pos-new">
 <div style="display:flex;justify-content:space-between;align-items:center">
 <div><b style="font-size:18px">🛒 POS - <span id="posStoreLabel"></span></b> <span style="font-size:12px">Ref No: <span id="posNextReceipt" style="background:#facc15;padding:2px 8px;border-radius:4px;font-weight:900">-</span></span></div>
@@ -702,6 +703,32 @@ From <input type="date" id="accFrom"> To <input type="date" id="accTo"> <button 
 </div>
 </div>
 </div>
+<!-- ===== CONFIG - KYALO ONLY ===== -->
+<div id="page-config" class="page hidden">
+<div class="card" style="border:2px solid #000">
+<h3>🔐 Config - SEVICAM ERP</h3>
+<p style="font-size:13px">Only KYALO can see this tab.</p>
+<label>Financial Period Start Date</label>
+<input type="date" id="cfgStart">
+<label>Financial Period End Date</label>
+<input type="date" id="cfgEnd">
+<label>Renewal Amount (Ksh)</label>
+<input type="number" id="cfgAmount" placeholder="e.g. 15000">
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+<button class="green" onclick="configSave()">💾 Save Config</button>
+<button onclick="configExtend7()">➕ Extend End Date +7 Days</button>
+<button class="red" id="cfgShutdownBtn" onclick="configShutdownToggle()">⛔ Shutdown System</button>
+</div>
+<hr>
+<h4>🔑 Change KYALO Password</h4>
+<input type="password" id="cfgOldPw" placeholder="Current KYALO Password">
+<input type="password" id="cfgNewPw" placeholder="New KYALO Password">
+<input type="password" id="cfgNewPw2" placeholder="Confirm New Password">
+<button onclick="configChangeKyaloPassword()">💾 Change KYALO Password</button>
+<p id="cfgStatus" style="font-weight:800;margin-top:10px"></p>
+<p id="cfgMsg" style="color:green;font-weight:700"></p>
+</div>
+</div>
 <!-- ===== MEDIA - FOR THE BUSINESS TO REPLY TO CUSTOMERS ===== -->
 <div id="page-media" class="page hidden">
 <div class="card">
@@ -744,7 +771,8 @@ From <input type="date" id="accFrom"> To <input type="date" id="accTo"> <button 
 <script>document.addEventListener('click',function(e){var b=e.target.closest('.by-tabs button');if(!b)return;if(b.getAttribute('data-no-active'))return;var c=b.closest('.by-tabs');c.querySelectorAll('button').forEach(function(x){x.classList.remove('active')});b.classList.add('active');});</script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/app.js?v=7"></script>
+<script src="js/config.js?v=2"></script>
 <script src="js/admin.js?v=5"></script>
 <script src="js/pos.js?v=13"></script>
 <script src="js/inventory.js?v=7"></script>
