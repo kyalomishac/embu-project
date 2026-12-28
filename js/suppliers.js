@@ -1,4 +1,4 @@
-// ===== js/suppliers.js v6 - CORRECTED - TABS WORKING =====
+// ===== js/suppliers.js v7 - SEARCHABLE ITEM IN SUPPLIER INVOICE =====
 // Uses DB.suppliers + DB.supplierLedger + DB.supplierBills + DB.supplierAllocs
 function supToday(){ return new Date().toISOString().slice(0,10); }
 function supGetSuppliers(){ if(!DB.suppliers) DB.suppliers=[]; DB.suppliers=DB.suppliers.map(x=> typeof x==='string'?{name:x,phone:'',contact:'',email:'',address:'',opening:0}:x); return DB.suppliers; }
@@ -117,10 +117,33 @@ function supCloseInvoiceModal(){ let b=document.getElementById('supInvoiceModal'
 
 // ---------- INVOICE ENTRY ----------
 if(!window._supInvLines) window._supInvLines=[];
-function supInvFill(){ let sups=supGetSuppliers(); let el=document.getElementById('supInvSup'); if(el){ let keep=el.value||supSelName(); el.innerHTML=sups.map(s=>`<option value="${s.name}">${s.name}</option>`).join(''); if(keep) el.value=keep; } let nEl=document.getElementById('supInvSupplierName'); if(nEl) nEl.textContent=el?.value||supSelName()||'-'; let d=document.getElementById('supInvDate'); if(d && !d.value) d.value=supToday(); let it=document.getElementById('supInvItem'); if(it){ let items=DB.items||[]; it.innerHTML=items.length?items.map((x,i)=>{let nm=typeof x==='string'?x:(x.name||('Item '+(i+1))); let buy=x.buy||x.buying||x.cost||0; return `<option value="${i}">${nm} - Cost ${buy}</option>`}).join(''):`<option value="">No Items</option>`; } supInvRenderLines(); }
+function supInvFill(){ let sups=supGetSuppliers(); let el=document.getElementById('supInvSup'); if(el){ let keep=el.value||supSelName(); el.innerHTML=sups.map(s=>`<option value="${s.name}">${s.name}</option>`).join(''); if(keep) el.value=keep; } let nEl=document.getElementById('supInvSupplierName'); if(nEl) nEl.textContent=el?.value||supSelName()||'-'; let d=document.getElementById('supInvDate'); if(d && !d.value) d.value=supToday(); supInvEnsureSearch(); supInvFilterItems(document.getElementById('supInvItemSearch')?.value||''); supInvRenderLines(); }
+function supInvEnsureSearch(){
+  let it=document.getElementById('supInvItem'); if(!it||document.getElementById('supInvItemSearch')) return;
+  let s=document.createElement('input');
+  s.id='supInvItemSearch'; s.type='text'; s.placeholder='🔍 Type to search item... e.g. KMR-8';
+  s.style.cssText='width:100%;padding:10px;margin-bottom:6px;border:2px solid #16a34a;border-radius:8px;font-weight:700;box-sizing:border-box';
+  s.oninput=function(){ supInvFilterItems(this.value); };
+  it.parentNode.insertBefore(s,it);
+}
+function supInvFilterItems(q){
+  let it=document.getElementById('supInvItem'); if(!it) return;
+  q=(q||'').trim().toLowerCase();
+  let items=DB.items||[];
+  let list=items.map((x,i)=>({x,i})).filter(o=>{
+    let nm=typeof o.x==='string'?o.x:(o.x.name||'');
+    return !q || nm.toLowerCase().includes(q);
+  });
+  it.innerHTML=list.length?list.map(o=>{
+    let nm=typeof o.x==='string'?o.x:(o.x.name||('Item '+(o.i+1)));
+    let buy=o.x.buy||o.x.buying||o.x.cost||0;
+    return `<option value="${o.i}">${nm} - Cost ${buy}</option>`;
+  }).join(''):`<option value="">No item matches "${q}"</option>`;
+  it.dispatchEvent(new Event('change'));
+}
 function supInvSupplierChanged(){ let v=document.getElementById('supInvSup')?.value; if(!v) return; let top=document.getElementById('supSel'); if(top) top.value=v; supRender(); let nEl=document.getElementById('supInvSupplierName'); if(nEl) nEl.textContent=v; }
 function supInvLoadItems(){ supInvFill(); }
-function supInvAddLine(){ let idx=document.getElementById('supInvItem')?.value; if(idx===''||idx==null) return alert('Select Item'); let item=(DB.items||[])[+idx]; if(!item) return alert('Item not found'); let qty=+document.getElementById('supInvQty')?.value||0; let cost=+document.getElementById('supInvCost')?.value||0; if(!qty) return alert('Enter Qty'); if(!cost){ cost=+(item.buy||item.buying||item.cost||0); if(!cost) return alert('Enter Cost'); } let nm=item.name||('Item '+(+idx+1)); window._supInvLines.push({idx:+idx,name:nm,qty,cost,total:qty*cost}); document.getElementById('supInvQty').value=''; document.getElementById('supInvCost').value=''; supInvRenderLines(); }
+function supInvAddLine(){ let idx=document.getElementById('supInvItem')?.value; if(idx===''||idx==null) return alert('Select Item'); let item=(DB.items||[])[+idx]; if(!item) return alert('Item not found'); let qty=+document.getElementById('supInvQty')?.value||0; let cost=+document.getElementById('supInvCost')?.value||0; if(!qty) return alert('Enter Qty'); if(!cost){ cost=+(item.buy||item.buying||item.cost||0); if(!cost) return alert('Enter Cost'); } let nm=item.name||('Item '+(+idx+1)); window._supInvLines.push({idx:+idx,name:nm,qty,cost,total:qty*cost}); document.getElementById('supInvQty').value=''; document.getElementById('supInvCost').value=''; let _s=document.getElementById('supInvItemSearch'); if(_s){_s.value=''; supInvFilterItems(''); _s.focus();} supInvRenderLines(); }
 function supInvRenderLines(){ let el=document.getElementById('supInvLines'); if(!el) return; let lines=window._supInvLines||[]; let tot=lines.reduce((a,l)=>a+l.total,0); if(!lines.length){ el.innerHTML='<p style="color:#999">No lines yet.</p>'; return; } el.innerHTML=`<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;background:#fff;font-size:13px"><thead><tr style="background:#111827;color:#fff"><th style="padding:8px;text-align:left">#</th><th style="padding:8px;text-align:left">Item</th><th style="padding:8px;text-align:right">Qty</th><th style="padding:8px;text-align:right">Cost</th><th style="padding:8px;text-align:right">Total</th><th style="padding:8px">X</th></tr></thead><tbody>${lines.map((l,i)=>`<tr style="border-bottom:1px solid #eee"><td style="padding:8px">${i+1}</td><td style="padding:8px"><b>${l.name}</b></td><td style="padding:8px;text-align:right">${l.qty}</td><td style="padding:8px;text-align:right">${l.cost.toLocaleString()}</td><td style="padding:8px;text-align:right"><b>${l.total.toLocaleString()}</b></td><td style="padding:8px"><button onclick="supInvRemove(${i})">X</button></td></tr>`).join('')}</tbody><tfoot><tr style="background:#fef08a;font-weight:900"><td colspan="4" style="padding:10px;text-align:right">TOTAL</td><td style="padding:10px;text-align:right">${DB.biz.currency} ${tot.toLocaleString()}</td><td></td></tr></tfoot></table></div>`; }
 function supInvRemove(i){ window._supInvLines.splice(i,1); supInvRenderLines(); }
 function supInvClear(){ if(!confirm('Clear all lines?')) return; window._supInvLines=[]; supInvRenderLines(); }
