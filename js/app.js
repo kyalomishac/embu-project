@@ -10,7 +10,7 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const cloudDB = firebase.firestore();
-const CLOUD_DOC = cloudDB.collection('pos_data').doc('EMBU');
+const CLOUD_DOC = cloudDB.collection('pos_data').doc('LATTIES');
 let cloudReady = false;
 let isSavingToCloud = false;
 
@@ -26,13 +26,14 @@ DB.customers.forEach(c=>{if(c.address===undefined)c.address=''; if(c.owed===unde
 DB.suppliers.forEach(s=>{if(s.address===undefined)s.address='';});
 DB.users.forEach(u=>{if(u.full===undefined)u.full=u.u; if(u.email===undefined)u.email=''; if(u.active===undefined)u.active=true; if(u.locked===undefined)u.locked=false; if(u.online===undefined)u.online=false; if(!u.perms||!u.perms.length){u.perms=ROLE_TEMPLATES[u.role]||['pos'];}});
 let me=null; let currentLocation=localStorage.getItem('currentLocation')||''; let savedTransferFrom='',savedTransferTo='';
-function save(){localStorage.setItem('invDB',JSON.stringify(DB)); saveToCloud(); renderAll();}
-function saveSilent(){localStorage.setItem('invDB',JSON.stringify(DB)); saveToCloud();}
+function dbForSave(){ return JSON.stringify({...DB, cart:[]}); }
+function save(){localStorage.setItem('invDB',dbForSave()); saveToCloud(); renderAll();}
+function saveSilent(){localStorage.setItem('invDB',dbForSave()); saveToCloud();}
 function saveToCloud(){
   if(!cloudReady) return;
   if(isSavingToCloud) return;
   isSavingToCloud = true;
-  CLOUD_DOC.set({ data: JSON.stringify(DB), updatedAt: new Date().toISOString() }).catch(e=>console.log('Cloud save error',e)).finally(()=>{ isSavingToCloud=false; });
+  CLOUD_DOC.set({ data: dbForSave(), updatedAt: new Date().toISOString() }).catch(e=>console.log('Cloud save error',e)).finally(()=>{ isSavingToCloud=false; });
 }
 async function loadFromCloud(){
   try{
@@ -41,7 +42,8 @@ async function loadFromCloud(){
       let cloudData = JSON.parse(doc.data().data);
       if(!localStorage.getItem('invDB') || (cloudData.sales||[]).length >= (DB.sales||[]).length){
         DB = cloudData;
-        localStorage.setItem('invDB', JSON.stringify(DB));
+        DB.cart = [];
+        localStorage.setItem('invDB', dbForSave());
         console.log('Loaded from cloud');
       } else {
         saveToCloud();
@@ -57,9 +59,12 @@ async function loadFromCloud(){
     if(isSavingToCloud) return;
     try{
       let d = JSON.parse(snap.data().data);
-      if(JSON.stringify(d) !== JSON.stringify(DB)){
+      let myCart = DB.cart || [];
+      d.cart = [];
+      if(JSON.stringify(d) !== JSON.stringify({...DB, cart:[]})){
         DB = d;
-        localStorage.setItem('invDB', JSON.stringify(DB));
+        DB.cart = myCart;
+        localStorage.setItem('invDB', dbForSave());
         renderAll();
         console.log('Synced from other machine');
       }
