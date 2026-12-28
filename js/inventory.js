@@ -641,6 +641,57 @@ function mvBuildAllRows(filt){
   rows.sort((a,b)=> a.dateISO.localeCompare(b.dateISO) || _mvTimeOf(a).localeCompare(_mvTimeOf(b)) || (_mvTypePri(a)-_mvTypePri(b)) || a.itemName.localeCompare(b.itemName));
   return rows;
 }
+function mvEnsureItemSearch(){
+  let itemEl=document.getElementById('mvItem');
+  if(!itemEl||document.getElementById('mvItemSearch')) return;
+  let wrap=document.createElement('span');
+  wrap.style.cssText='display:inline-block;position:relative;vertical-align:top';
+  let s=document.createElement('input');
+  s.id='mvItemSearch'; s.type='text'; s.placeholder='🔍 Search item...'; s.autocomplete='off';
+  s.style.cssText='padding:7px;width:170px;border:2px solid #16a34a;border-radius:6px;font-weight:700';
+  let list=document.createElement('div');
+  list.id='mvItemList';
+  list.style.cssText='display:none;position:absolute;top:100%;left:0;min-width:260px;max-height:240px;overflow:auto;background:#fff;border:1px solid #ddd;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.15);z-index:999;text-align:left';
+  wrap.appendChild(s); wrap.appendChild(list);
+  itemEl.parentNode.insertBefore(wrap,itemEl);
+  s.oninput=function(){ mvFilterItems(this.value,true); };
+  s.onfocus=function(){ mvFilterItems(this.value,true); };
+  s.onkeydown=function(e){
+    if(e.key==='Enter'){
+      e.preventDefault();
+      let first=list.querySelector('[data-mv-idx]:not([data-mv-idx="ALL"])')||list.querySelector('[data-mv-idx]');
+      if(first) mvPickItem(first.dataset.mvIdx,first.dataset.mvName);
+    }
+    if(e.key==='Escape') list.style.display='none';
+  };
+  document.addEventListener('click',function(e){
+    if(!wrap.contains(e.target)) list.style.display='none';
+  });
+}
+function mvPickItem(idx,name){
+  let itemEl=document.getElementById('mvItem');
+  let s=document.getElementById('mvItemSearch');
+  let list=document.getElementById('mvItemList');
+  if(itemEl){ itemEl.value=String(idx); itemEl.dispatchEvent(new Event('change')); }
+  if(s) s.value=(idx==='ALL'?'':name);
+  if(list) list.style.display='none';
+}
+function mvFilterItems(q,showList){
+  let itemEl=document.getElementById('mvItem'); if(!itemEl) return;
+  let norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  let nq=norm(q);
+  let keep=itemEl.value||'ALL';
+  let list=(DB.items||[]).map((it,i)=>({it,i})).filter(o=>!nq||norm(o.it.name).includes(nq));
+  itemEl.innerHTML=`<option value="ALL">All Items</option>`+list.map(o=>`<option value="${o.i}">${o.it.name}</option>`).join('');
+  itemEl.dataset.mvFilled='1';
+  if([...itemEl.options].some(o=>o.value===keep)) itemEl.value=keep; else itemEl.value='ALL';
+  let box=document.getElementById('mvItemList');
+  if(box && showList){
+    box.innerHTML=`<div data-mv-idx="ALL" data-mv-name="" onclick="mvPickItem('ALL','')" style="padding:9px;cursor:pointer;border-bottom:1px solid #eee;font-weight:800">All Items (${list.length} found)</div>`
+      +(list.length?list.slice(0,50).map(o=>`<div data-mv-idx="${o.i}" data-mv-name="${String(o.it.name).replace(/"/g,'&quot;')}" onclick="mvPickItem('${o.i}',this.dataset.mvName)" style="padding:9px;cursor:pointer;border-bottom:1px solid #f1f1f1">${o.it.name}</div>`).join(''):'<div style="padding:9px;color:#999">No item found</div>');
+    box.style.display='block';
+  }
+}
 function ensureMovementUI(){
   if(document.getElementById('mvFrom')){
     let mf=document.getElementById('mvFrom'), mt=document.getElementById('mvTo');
@@ -672,6 +723,7 @@ function ensureMovementUI(){
       if([...itemEl.options].some(o=>o.value===cur)) itemEl.value=cur;
       itemEl.dataset.mvFilled='1';
     }
+    mvEnsureItemSearch();
     return;
   }
   let box=document.getElementById('invStatusReport'); if(!box) return;
@@ -683,6 +735,7 @@ function ensureMovementUI(){
   if(window._mvTo===undefined) window._mvTo=todayISO();
   div.innerHTML=`<div style="background:#fff;border:1px solid #ddd;border-radius:10px;padding:12px;margin-top:16px"><b>📒 Stock Movement - Ledger</b><br><br><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label>From: <input type="date" id="mvFrom" value="${window._mvFrom}" onchange="window._mvUserAsked=false;renderStockMovement()"></label><label>To: <input type="date" id="mvTo" value="${window._mvTo}" onchange="window._mvUserAsked=false;renderStockMovement()"></label><label>Category: <select id="mvCat" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px;min-width:140px"><option value="ALL">All Categories</option>${cats.map(c=>`<option value="${c}">${c}</option>`).join('')}</select></label><label>Department: <select id="mvDept" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px;min-width:140px"><option value="ALL">All Departments</option>${depts.map(d=>`<option value="${d}">${d}</option>`).join('')}</select></label><label>Item: <select id="mvItem" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px;min-width:180px"><option value="ALL">All Items</option>${(DB.items||[]).map((it,i)=>`<option value="${i}">${it.name}</option>`).join('')}</select></label><label>Location: <select id="mvLoc" onchange="window._mvUserAsked=false;renderStockMovement()" style="padding:7px"><option value="ALL">All</option>${(DB.stores||[]).map(s=>`<option value="${s}">${s}</option>`).join('')}</select></label><button onclick="window._mvUserAsked=true;renderStockMovement()" style="background:#2563eb;color:#fff;border:none;padding:7px 14px;border-radius:6px">🔄 Refresh</button><button onclick="window._mvUserAsked=false;let e=document.getElementById('movementList');if(e)e.innerHTML='<p style=color:#999;padding:16px;text-align:center>Hidden - Choose filters and click Refresh to view again.</p>';" style="background:#fff;border:1px solid #999;padding:7px 14px;border-radius:6px">🙈 Hide</button><button onclick="printStockMovement()" style="background:#111827;color:#fff;border:none;padding:7px 14px;border-radius:6px">🖨️ Print</button></div><div id="movementList" style="margin-top:12px;overflow:auto"></div></div>`;
   box.parentNode.insertBefore(div, box.nextSibling);
+  mvEnsureItemSearch();
 }
 function getMovementRows(){
   let from=document.getElementById('mvFrom')?.value || window._mvFrom || todayISO();
