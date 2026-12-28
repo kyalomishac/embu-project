@@ -10,7 +10,7 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const cloudDB = firebase.firestore();
-const CLOUD_DOC = cloudDB.collection('pos_data').doc('LATTIES');
+const CLOUD_DOC = cloudDB.collection('pos_data').doc('EMBU');
 let cloudReady = false;
 let isSavingToCloud = false;
 
