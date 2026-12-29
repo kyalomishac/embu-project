@@ -68,7 +68,9 @@ function posUpdatePosHeader(){
   if(st) st.value=currentLocation||st.value;
   let sr=document.getElementById('posSalesRep');
   if(sr && sr.options.length===0){ let reps=['None'].concat((DB.users||[]).map(u2=>u2.full+' ('+u2.u+')')); reps.forEach(r2=>{ let o=document.createElement('option'); o.value=r2; o.text=r2; sr.appendChild(o); }); }
-  if(sr && typeof me!=='undefined' && me && me.full) sr.value=me.full+' ('+me.u+')';
+    if(sr && !sr.dataset.bound){ sr.dataset.bound='1'; sr.addEventListener('change',()=>{ sr.dataset.sel=sr.value; }); }
+  if(sr && sr.dataset.sel) sr.value=sr.dataset.sel;
+  else if(sr && typeof me!=='undefined' && me && me.full){ sr.value=me.full+' ('+me.u+')'; sr.dataset.sel=sr.value; }
   let pc=document.getElementById('posCustomer');
   if(pc && pc.options.length===0){ let opts=['Walk-in'].concat((DB.customers||[]).map(c=>c.name)); opts.forEach(c2=>{ let o=document.createElement('option'); o.value=c2; o.text=c2; pc.appendChild(o); }); }
   if(pc && !pc.value) pc.value='Walk-in';
