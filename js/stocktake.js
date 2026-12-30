@@ -2,6 +2,7 @@
 // Borrowed from pictures: Pic1=Enter form, Pic2=Audit Report, Pic3/4=Excel Compare Sheet
 // Rule: Same item can be counted on Bottom + Top + Another Shelf. Each shelf = 1 line. System ADDS them.
 // Does NOT touch Transfer / Ledger / POS. Only updates stock[store] for counted items, on Apply.
+// FIXED ONLY: Apply now logs to DB.movements so Stock Movement shows Stock Take before -> counted, diff qty.
 
 function stToday(){ return new Date().toISOString().slice(0,10); }
 function stGetStore(){
@@ -195,7 +196,31 @@ function applyStockTakeFromLines(){
     it.stock[store]=r.counted;
   });
   if(!DB.stockTakes) DB.stockTakes=[];
-  DB.stockTakes.push({date, store, by:(typeof me!=='undefined'&&me)?(me.u||me.username||me.name):'', rows:JSON.parse(JSON.stringify(rows.map(r=>({...r, reason:(window._stReasons&&window._stReasons[r.idx])||''})))), totals:window._lastStockTakeCompare?.totals||{}, createdAt:new Date().toLocaleString()});
+  let by=(typeof me!=='undefined'&&me)?(me.u||me.username||me.name):'';
+  let savedRows=JSON.parse(JSON.stringify(rows.map(r=>({...r, reason:(window._stReasons&&window._stReasons[r.idx])||''}))));
+  DB.stockTakes.push({no:'ST'+Date.now().toString().slice(-6), date, store, by, rows:savedRows, totals:window._lastStockTakeCompare?.totals||{}, createdAt:new Date().toLocaleString()});
+  // FIXED ONLY: log to Stock Movement ledger
+  if(!DB.movements) DB.movements=[];
+  savedRows.forEach(r=>{
+    DB.movements.push({
+      date: date+' '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),
+      item: r.name,
+      name: r.name,
+      barcode: r.barcode||'',
+      cat: r.cat||'',
+      dept: r.dept||'',
+      type: 'Stock Take',
+      qty: r.diff,
+      before: r.system,
+      after: r.counted,
+      counted: r.counted,
+      store: store,
+      location: store,
+      user: by,
+      by: by,
+      comment: 'Stock Take: '+r.system+' -> '+r.counted+' (Diff '+(r.diff>0?'+':'')+r.diff+')'+(r.reason?' | '+r.reason:'')+(r.shelves&&r.shelves.length?' | '+r.shelves.join(' + '):'')
+    });
+  });
   if(typeof audit==='function') audit('STOCK TAKE APPLIED', store+' '+date+' Items:'+rows.length);
   if(typeof save==='function') save();
   let res=document.getElementById('stResult'); if(res) res.innerHTML=`<div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:10px;border-radius:8px;margin-top:10px">✅ Stock Updated for <b>${store}</b> on <b>${date}</b> - ${rows.length} items. Re-print the sheet above for record.</div>`;

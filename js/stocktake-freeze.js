@@ -3,6 +3,7 @@
 // 1) Update: counted -> counted total, NOT counted in Freeze -> 0
 // 2) Excel: tolerant header, , or ; CSV, .xlsx guard
 // 3) Freeze Id stays in all tabs  4) Dept/Cat/Rep from POS  5) Select works  6) Light blue tabs
+// FIXED ONLY: Update logs to DB.movements for Stock Movement. Zero -> Zero is NOT shown.
 (function(){
 "use strict";
 function stf_today(){ let d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
@@ -341,6 +342,36 @@ window.stf_doUpdate=function(){
   let totals={};
   counted.forEach(function(r){ totals[r.idx]={idx:r.idx, name:r.name, counted:r.counted}; });
   uncounted.forEach(function(r){ totals[r.idx]={idx:r.idx, name:r.name, counted:0}; });
+  // FIXED ONLY: log to Stock Movement before changing stock. Zero -> Zero not shown.
+  if(!DB.movements) DB.movements=[];
+  let by=(window.me?(me.u||me.username||me.name):'');
+  let date=stf_today();
+  rows.forEach(function(r){
+    let it=DB.items[r.idx]; if(!it) return;
+    let wasCounted=stf_isCounted(freezeId, r);
+    let countedQty=wasCounted ? r.counted : 0;
+    let currentBefore=(it.stock&&it.stock[fr.location])||0;
+    let moveQty=countedQty-currentBefore;
+    if(r.onHand===0 && currentBefore===0 && countedQty===0) return;
+    DB.movements.push({
+      date: date+' '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),
+      item: r.name,
+      name: r.name,
+      barcode: r.barcode||'',
+      cat: r.cat||'',
+      dept: r.dept||'',
+      type: 'Stock Take Freeze',
+      qty: moveQty,
+      before: currentBefore,
+      after: countedQty,
+      counted: countedQty,
+      store: fr.location,
+      location: fr.location,
+      user: by,
+      by: by,
+      comment: 'Stock Take Freeze '+freezeId+': Frozen '+r.onHand+' -> Counted '+countedQty+' (Variance '+(countedQty-r.onHand>0?'+':'')+(countedQty-r.onHand)+')'+(wasCounted?'':' | Not counted, set to 0')
+    });
+  });
   Object.values(totals).forEach(function(v){
     let it=DB.items[v.idx]; if(!it) return; if(!it.stock) it.stock={};
     it.stock[fr.location]=v.counted;
